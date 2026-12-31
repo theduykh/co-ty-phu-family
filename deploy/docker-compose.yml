@@ -1,0 +1,36 @@
+version: "2.4"
+services:
+  game:
+    build: .
+    container_name: nam-luyen-family-game
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.5
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      NODE_ENV: production
+      FAMILY_BASE: /nam-luyen-family-game
+      FAMILY_DB: /data/family.sqlite
+      PINS: ${PINS:?missing PINS}
+      ADMIN_KEY: ${ADMIN_KEY:?missing ADMIN_KEY}
+    volumes:
+      - ./data:/data
+    networks:
+      wpnet:
+        aliases: [nam-luyen-family-game]
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:5180/nam-luyen-family-game').then(r=>process.exit(r.ok?0:1))"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+networks:
+  wpnet:
+    external:
+      name: tuton_wpnet

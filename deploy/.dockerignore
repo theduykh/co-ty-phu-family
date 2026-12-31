@@ -1,0 +1,8 @@
+**
+!app/
+!app/server.js
+!app/game.js
+!app/control.js
+!app/package.json
+!app/dist/
+!app/dist/**

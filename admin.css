@@ -1,0 +1,275 @@
+.portrait,
+.av img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  display: block;
+}
+.lobby .grid button,
+.game header b {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.lobby .grid span {
+  height: 50px;
+}
+.lobby h2 .portrait,
+.game .portrait {
+  display: inline-block;
+  width: 28px;
+  height: 28px;
+  vertical-align: middle;
+}
+.game header b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 40%;
+}
+.manage {
+  height: auto;
+  min-height: 100dvh;
+  max-width: 560px;
+  background: #f4f7ef;
+  padding: 0 0 calc(112px + env(safe-area-inset-bottom));
+  color: #113d35;
+  display: block;
+}
+.manage button,
+.manage .upload {
+  background: #e1f2e9;
+  color: #125748;
+  padding: 10px 14px;
+  min-height: 46px;
+  line-height: 1.25;
+  font-size: 14px;
+  border-radius: 13px;
+}
+.manage .brand,
+.manage .pair,
+.manage .member,
+.manage .dock {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.manage .brand,
+.manage .river {
+  background: #0c5349;
+  color: white;
+}
+.manage .brand {
+  padding: 6px 18px;
+  font-size: 14px;
+}
+.manage .brand button,
+.manage .brand a,
+.manage .brand span {
+  background: none;
+  color: #cff4e6;
+  padding: 0;
+  min-width: 72px;
+  text-decoration: none;
+}
+.manage .brand a {
+  padding: 14px 0;
+}
+.manage .brand button,
+.manage .brand span {
+  text-align: right;
+}
+.manage .river {
+  padding: 12px 0 0;
+}
+.manage .river small,
+.manage h1 {
+  margin: 0 22px;
+  color: #d4f3dd;
+}
+.manage h1 {
+  font-size: 32px;
+  color: #fffce6;
+  text-shadow: none;
+  letter-spacing: -1px;
+}
+.manage .river svg {
+  display: block;
+  margin-top: -20px;
+  height: 92px;
+}
+.manage fieldset {
+  border: none;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+.manage .card {
+  position: relative;
+  background: white;
+  padding: 18px;
+  box-shadow: 0 3px 14px #144a3a0c;
+  border-radius: 20px;
+  border: 1px solid #e0e9df;
+  margin: 12px 14px;
+}
+.manage .river + .card,
+.manage fieldset > .card:first-child {
+  margin-top: -12px;
+}
+.manage .wide,
+.manage .go,
+.manage .danger {
+  width: 100%;
+  margin-top: 8px;
+}
+.manage .card.wide {
+  width: calc(100% - 28px);
+  margin: 0 14px;
+  font-size: 16px;
+}
+.manage .go {
+  background: #096451;
+  color: white;
+  font-size: 16px;
+  min-height: 52px;
+}
+.manage .danger {
+  background: #fff2eb;
+  color: #963c2b;
+}
+.manage .digits {
+  font-weight: 850;
+  font-size: 36px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 1px;
+}
+.manage progress {
+  width: 100%;
+  accent-color: #1a9973;
+  height: 12px;
+}
+.manage .dock {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  background: white;
+  width: min(560px, 100%);
+  padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+  box-shadow: 0 -5px 16px #084a4312;
+  z-index: 3;
+}
+.manage .dock button {
+  flex: 1;
+  background: none;
+  font-size: 12px;
+  padding: 8px 0;
+}
+.manage .dock button[aria-current] {
+  background: #e1f2e9;
+}
+.manage .dock svg {
+  display: block;
+  margin: 0 auto 5px;
+}
+.manage label {
+  display: block;
+  font-weight: 700;
+  margin: 16px 0;
+  font-size: 14px;
+}
+.manage input {
+  display: block;
+  border: 1px solid #b8d3c6;
+  padding: 12px;
+  width: 100%;
+  font-size: 16px;
+  margin: 6px 0;
+  cursor: text;
+  min-height: 50px;
+  background: #f9fcf9;
+}
+.manage .feedback {
+  position: sticky;
+  top: 6px;
+  margin: 6px 14px 16px;
+  z-index: 2;
+  background: #ffdc87;
+  color: #493716;
+  box-shadow: 0 4px 14px #2343;
+}
+.manage .member,
+.manage .save {
+  border-top: 1px solid #e3ebe3;
+  border-radius: 0;
+  padding: 12px 0;
+  text-align: left;
+  background: white;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.manage .member span:nth-child(2) {
+  flex: 1;
+  margin-left: 5px;
+}
+.manage em {
+  display: block;
+  font-size: 12px;
+  font-style: normal;
+  color: #526e66;
+  font-weight: 500;
+  margin-top: 3px;
+}
+.manage .on {
+  color: #04705a;
+  font-weight: 750;
+}
+.manage .av {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff2ce;
+  height: 44px;
+  width: 44px;
+  font-size: 26px;
+}
+.manage .pic .av {
+  margin: auto;
+  width: 100px;
+  height: 100px;
+  font-size: 58px;
+}
+.manage .upload {
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+.manage .upload input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.manage .save {
+  margin-top: 10px;
+  font-size: 14px;
+}
+.manage .save button {
+  flex-shrink: 0;
+}
+@media (max-width: 355px) {
+  .manage .card {
+    padding: 12px;
+  }
+  .manage .pair button {
+    padding: 8px;
+  }
+  .manage .river svg {
+    margin-top: -8px;
+  }
+}

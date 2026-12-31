@@ -1,0 +1,9 @@
+node_modules
+admin-access
+deploy
+*.tar.gz
+dist
+.env
+*.sqlite*
+local-pins.txt
+*.log

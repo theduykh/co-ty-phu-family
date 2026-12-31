@@ -1,0 +1,1397 @@
+import React, { useState, useEffect } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  names as initial,
+  defaults,
+  priceOf,
+  colors,
+  total,
+  tiles,
+  rent,
+  cost,
+  value,
+  strategies,
+  defaultAutoCfg,
+  summarizeReport,
+  hasAwayActivity,
+  dayKey,
+  makeDaily,
+  MAX_STAMINA,
+  staminaRate,
+  ITEM_DEFS,
+  nextAutoDue,
+  FEED_REACTIONS,
+  computeTitles,
+  PROJECT_TEMPLATES,
+} from "./game.js";
+import Admin from "./Admin.jsx";
+import Board from "./Board.jsx";
+import "./style.css";
+const money = (n) => n.toLocaleString("vi-VN");
+const signed = (n) => (n > 0 ? "+" : "") + money(n);
+const formatAway = (ms) => {
+  const mins = Math.max(1, Math.floor(ms / 60000));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return h ? h + " giờ " + (m ? m + " phút" : "") : m + " phút";
+};
+const icons = [
+  "M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16",
+  "M2 11l10-8 10 8M5 10v11h5v-7h4v7h5V10",
+  "M7 3h10v6a5 5 0 0 1-10 0zM7 5H3v2q0 5 5 5m9-7h4v2q0 5-5 5m-4 2v6m-5 1h10",
+  "M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2M9 12l2 2 4-4",
+  "M12 3v3M5 7h14q2 0 2 3v7q0 3-2 3H5q-2 0-2-3v-7q0-3 2-3zM8 11v2m8-2v2m-6 3h4",
+];
+const faces = [
+  "👩🏻",
+  "👨🏻",
+  "👩🏻‍🦱",
+  "🧔🏻",
+  "👩🏻‍🦰",
+  "👩🏻‍🦳",
+  "👧🏻",
+  "👦🏻",
+  "👱🏻‍♀️",
+  "🧒🏻",
+  "👶🏻",
+  "🎀",
+  "🍼",
+];
+async function api(path, data = {}) {
+  const r = await fetch(import.meta.env.BASE_URL + "api/" + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  const j = await r.json();
+  if (!r.ok) throw Error(j.error || "Mất kết nối");
+  return path === "lobby" ? j : j.id;
+}
+function App() {
+  const [lobby, setLobby] = useState({});
+  const names = lobby.profiles?.map((p) => p.name) ?? initial;
+  const face = (i) =>
+    lobby.profiles?.[i]?.photo ? (
+      <img className="portrait" src={lobby.profiles[i].photo} alt="" />
+    ) : (
+      faces[i]
+    );
+  useEffect(() => {
+    const refresh = () =>
+      api("lobby")
+        .then(setLobby)
+        .catch(() => {});
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, []);
+  const [id, login] = useState(null),
+    [choice, select] = useState(null),
+    [error, warn] = useState(""),
+    [s, sync] = useState(),
+    [live, status] = useState(false),
+    [offset, clock] = useState(0);
+  useEffect(() => {
+    api("me")
+      .then(login)
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (id === null) return;
+    const es = new EventSource(import.meta.env.BASE_URL + "api/events");
+    es.onmessage = (e) => {
+      const j = JSON.parse(e.data);
+      sync(j.s);
+      clock(j.time - Date.now());
+      status(true);
+    };
+    es.onerror = () => {
+      status(false);
+      api("me")
+        .then((active) => {
+          if (active !== id) location.reload();
+        })
+        .catch((e) => {
+          if (e.message.includes("đăng nhập")) location.reload();
+        });
+    };
+    return () => es.close();
+  }, [id]);
+  if (id !== null)
+    return s ? (
+      <Play {...{ id, s, live, offset, face, profiles: lobby.profiles }} />
+    ) : (
+      <main>Đang vào Bến Tre…</main>
+    );
+  return (
+    <main className="lobby">
+      <div className="hero">
+        <small>
+          BẾN TRE　✦　
+          {lobby.trial
+            ? "MÙA THỬ"
+            : lobby.phase === "waiting"
+              ? "CHỜ MỞ MÙA"
+              : "XỨ DỪA"}
+        </small>
+        <h1>Đại Gia Đình</h1>
+        <svg viewBox="0 0 400 115" width="100%" aria-hidden="true">
+          <circle cx="252" cy="52" r="43" fill="#ffdc70" />
+          <path
+            fill="#77bc78"
+            d="M0 57Q54 14 141 50Q200 18 244 53Q355 14 400 38V110H0"
+          />
+          <path
+            fill="#138065"
+            d="M0 43Q70 29 125 66Q182 41 235 70Q320 36 400 48V110H0"
+          />
+          <path fill="#48bdb3" d="M0 69H400V115H0" />
+          <path
+            stroke="#ffe9a2"
+            strokeWidth="3"
+            strokeLinecap="round"
+            d="M215 74h57m-43 8h64m-70 7h38m-26 8h38"
+          />
+          <path fill="#743b28" d="M106 82q46 10 99 -2l-17 15h-64z" />
+          <path fill="#ff9954" d="M127 84q0-30 25-24h22q14 3 14 24" />
+          <path fill="#563823" d="M130 84q2-36 21 0" />
+          {[45, 83, 362].map((x, i) => (
+            <g
+              key={x}
+              transform={
+                "translate(" +
+                x +
+                " " +
+                (i === 1 ? 37 : 20) +
+                ") scale(" +
+                (i === 1 ? 0.65 : 1) +
+                ")"
+              }
+            >
+              <path
+                d="M0 2Q16 42 3 80"
+                stroke="#935939"
+                fill="none"
+                strokeWidth="7"
+              />
+              {[0, 55, 140, 180, 225, 315].map((a) => (
+                <path
+                  key={a}
+                  transform={"rotate(" + a + ")"}
+                  fill="#075b4b"
+                  d="M0 0Q24-22 48 5Q27-3 0 5"
+                />
+              ))}
+            </g>
+          ))}
+        </svg>
+      </div>
+      <article>
+        <h2>
+          {choice === null ? (
+            "Ai đang chơi đây?"
+          ) : (
+            <>
+              {face(choice)} Chào {names[choice]}!
+            </>
+          )}
+        </h2>
+        {choice === null ? (
+          <>
+            <p>Chọn nhân vật của bạn để vào Xứ Dừa.</p>
+            <div className="grid">
+              {names.map((n, i) => (
+                <button key={n} onClick={() => select(i)}>
+                  <span style={{ background: colors[i] + "20" }}>
+                    {face(i)}
+                  </span>
+                  {n}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                login(
+                  await api("login", { id: choice, pin: e.target.pin.value }),
+                );
+              } catch (e) {
+                warn(e.message);
+              }
+            }}
+          >
+            <input
+              autoFocus
+              type="password"
+              name="pin"
+              placeholder="Mã PIN 6 số"
+              inputMode="numeric"
+              pattern="[0-9]{6}"
+              required
+              maxLength={6}
+            />
+            <p>{error}</p>
+            <button className="primary">Vào bàn chơi →</button>
+            <button
+              type="button"
+              onClick={() => {
+                select(null);
+                warn("");
+              }}
+            >
+              Đổi nhân vật
+            </button>
+          </form>
+        )}
+        <footer>72 giờ　·　{names.length} thành viên　·　96 ô</footer>
+      </article>
+    </main>
+  );
+}
+const formatTime = (ts) =>
+  new Date(ts).toLocaleTimeString("vi-VN", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+const feedIcon = (item) =>
+  item.kind === "gift"
+    ? "🎁 "
+    : item.kind === "market"
+      ? "🏪 "
+      : item.kind === "project"
+        ? "🏗️ "
+        : item.auto
+          ? "🤖 "
+          : "🎲 ";
+function GiftModal({ target, face, maxCash, onClose, onSend }) {
+  const [amount, setAmount] = useState(20000);
+  const [noteText, setNoteText] = useState("");
+  return (
+    <div className="reportBackdrop" role="dialog" aria-modal="true">
+      <div className="reportCard">
+        <h2>
+          Tặng quà cho {face(target.id)} {target.name}
+        </h2>
+        <p className="reportLead">
+          Số dư của bạn: <b>{money(maxCash)} xu</b>
+        </p>
+        <div className="quickAmts">
+          {[10000, 20000, 50000, 100000].map((v) => (
+            <button
+              key={v}
+              type="button"
+              className={amount === v ? "chipBtn active" : "chipBtn"}
+              onClick={() => setAmount(v)}
+            >
+              {money(v)}
+            </button>
+          ))}
+        </div>
+        <label className="cfgNum">
+          Số xu (1.000–500.000)
+          <input
+            type="number"
+            min="1000"
+            max="500000"
+            step="1000"
+            value={amount}
+            onChange={(e) =>
+              setAmount(Math.max(0, parseInt(e.target.value || "0", 10)))
+            }
+          />
+        </label>
+        <input
+          className="modalText"
+          type="text"
+          maxLength={60}
+          placeholder="Lời nhắn ngắn (không bắt buộc)"
+          value={noteText}
+          onChange={(e) => setNoteText(e.target.value)}
+        />
+        <div className="modalActions">
+          <button type="button" className="reportOpenBtn" onClick={onClose}>
+            Hủy
+          </button>
+          <button
+            type="button"
+            className="primary"
+            disabled={amount < 1000 || amount > 500000 || amount > maxCash}
+            onClick={() => onSend(amount, noteText)}
+          >
+            Gửi {money(amount)} xu
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+function ListLotModal({ lotIdx, lot, s, onClose, onConfirm }) {
+  const sysVal = value(lotIdx, lot.level, s);
+  const minAsk = Math.round(sysVal * 0.5);
+  const maxAsk = Math.round(sysVal * 3);
+  const [price, setPrice] = useState(sysVal);
+  const [noteText, setNoteText] = useState("");
+  return (
+    <div className="reportBackdrop" role="dialog" aria-modal="true">
+      <div className="reportCard">
+        <h2>Rao bán {tiles[lotIdx].place}</h2>
+        <p className="reportLead">
+          Cấp {lot.level} · Giá hệ thống <b>{money(sysVal)} xu</b>
+        </p>
+        <label className="cfgNum">
+          Giá bán ({money(minAsk)}–{money(maxAsk)})
+          <input
+            type="number"
+            min={minAsk}
+            max={maxAsk}
+            step="1000"
+            value={price}
+            onChange={(e) =>
+              setPrice(Math.max(0, parseInt(e.target.value || "0", 10)))
+            }
+          />
+        </label>
+        <input
+          className="modalText"
+          type="text"
+          maxLength={60}
+          placeholder="Ghi chú cho người mua (tùy chọn)"
+          value={noteText}
+          onChange={(e) => setNoteText(e.target.value)}
+        />
+        <div className="modalActions">
+          <button type="button" className="reportOpenBtn" onClick={onClose}>
+            Hủy
+          </button>
+          <button
+            type="button"
+            className="primary"
+            disabled={price < minAsk || price > maxAsk}
+            onClick={() => onConfirm(price, noteText)}
+          >
+            Đăng bán
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+function ReportCard({ report, onClose, ackLabel = "Đã hiểu" }) {
+  if (!report) return null;
+  const rows = [
+    ["Thời gian vắng", formatAway(report.awayMs)],
+    ["Lượt / bước", report.rolls + " lượt · " + report.steps + " bước"],
+    ["Mua đất / xây nhà", report.buys + " lô · " + report.builds + " cấp"],
+    ["Lương qua trạm", signed(report.salary) + " xu"],
+    ["Thu nhập nền", signed(report.income) + " xu"],
+    ["Thưởng cơ hội", signed(report.bonus) + " xu"],
+    ["Thu tiền thuê", signed(report.rentIn) + " xu"],
+    ["Trả tiền thuê", signed(-report.rentOut) + " xu"],
+    ["Phạt sự cố", signed(-report.penalty) + " xu"],
+    ["Chi đầu tư", signed(-report.invested) + " xu"],
+    ["Chênh tiền mặt", signed(report.cashDelta) + " xu"],
+    ["Tài sản đất tăng", signed(report.assetDelta) + " xu"],
+    ["Hạng", "#" + report.rankFrom + " → #" + report.rankTo],
+  ];
+  return (
+    <div className="reportBackdrop" role="dialog" aria-modal="true">
+      <div className="reportCard">
+        <h2>Báo cáo khi quay lại</h2>
+        <p className="reportLead">
+          Tổng tài sản thay đổi <b>{signed(report.netDelta)} xu</b>
+        </p>
+        <div className="reportGrid">
+          {rows.map(([label, val]) => (
+            <div className="reportRow" key={label}>
+              <span>{label}</span>
+              <b>{val}</b>
+            </div>
+          ))}
+        </div>
+        <button className="primary" onClick={onClose}>
+          {ackLabel}
+        </button>
+      </div>
+    </div>
+  );
+}
+function Play({ s, id, live, offset, face, profiles }) {
+  const p = s.players[id],
+    [tab, show] = useState(0),
+    [selected, pick] = useState(null),
+    [err, warn] = useState(""),
+    [busy, lock] = useState(false),
+    [now, time] = useState(Date.now()),
+    [step, walk] = useState(p.pos),
+    [showReport, setShowReport] = useState(false),
+    [checkedReturn, setCheckedReturn] = useState(false),
+    [cfgDraft, setCfgDraft] = useState(() => p.autoCfg ?? defaultAutoCfg()),
+    [landSub, setLandSub] = useState("mine"),
+    [rankSub, setRankSub] = useState("rank"),
+    [giftTarget, setGiftTarget] = useState(null),
+    [sellIdx, setSellIdx] = useState(null),
+    [projAmt, setProjAmt] = useState(50000);
+  useEffect(() => {
+    if (p.autoCfg) setCfgDraft(p.autoCfg);
+  }, [p.autoCfg?.strategy]);
+  useEffect(() => {
+    const t = setInterval(() => time(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => {
+    if (checkedReturn || !p.away) return;
+    setCheckedReturn(true);
+    const serverNow = Date.now() + offset;
+    if (serverNow - p.away.since >= 5 * 60 * 1000 && hasAwayActivity(p.away)) {
+      setShowReport(true);
+    }
+  }, [p.away, offset, checkedReturn]);
+  useEffect(() => {
+    const n = (p.pos - step + 96) % 96;
+    if (!n) return;
+    if (
+      n > 12 ||
+      document.hidden ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      walk(p.pos);
+      return;
+    }
+    let i = 0;
+    const t = setInterval(() => {
+      walk((step + ++i) % 96);
+      if (i === n) clearInterval(t);
+    }, 75);
+    return () => clearInterval(t);
+  }, [p.rolls]);
+  const i = selected ?? p.pos,
+    t = tiles[i],
+    d = s.lots[i],
+    left = Math.max(0, Math.ceil((s.end - (s.paused || now + offset)) / 1000)),
+    disabled = !!s.paused || !left || !live || busy || step !== p.pos;
+  async function run(a) {
+    lock(true);
+    warn("");
+    try {
+      await api("action", a);
+      if (a.kind === "roll") pick(null);
+    } catch (e) {
+      warn(e.message);
+    } finally {
+      setTimeout(() => lock(false), a.kind === "roll" ? 860 : 170);
+    }
+  }
+  const ranked = [...s.players].sort((a, b) => total(s, b.id) - total(s, a.id));
+  const titles = computeTitles(s);
+  const market = Array.isArray(s.market) ? s.market : [];
+  const listing = market.find((m) => m.lotIdx === i);
+  const project = s.project || {
+    ...PROJECT_TEMPLATES[0],
+    current: 0,
+    contributions: {},
+    completed: [],
+  };
+  const topIconByPlayer = {};
+  for (const tInfo of titles) {
+    if (tInfo.winnerId !== null && !topIconByPlayer[tInfo.winnerId]) {
+      topIconByPlayer[tInfo.winnerId] = tInfo.icon;
+    }
+  }
+  const serverNow = now + offset;
+  const activeDaily =
+    p.daily && p.daily.day === dayKey(serverNow)
+      ? p.daily
+      : makeDaily(serverNow);
+  const claimableCount = activeDaily.quests.filter(
+    (q) => q.progress >= q.target && !q.claimed,
+  ).length;
+  const currentAutoCfg = p.autoCfg ?? defaultAutoCfg();
+  const stamina = typeof p.stamina === "number" ? p.stamina : MAX_STAMINA;
+  const effPct = Math.round(staminaRate(stamina) * 100);
+  const buffs = p.buffs ?? { shield: false, discount: false, lucky: 0 };
+  const items = p.items ?? { shield: 0, energy: 0, discount: 0, lucky: 0 };
+  const rawInvestPrice = t.price ? (d ? cost(i, d.level, s) : priceOf(i, s)) : 0;
+  const finalInvestPrice = buffs.discount
+    ? Math.round(rawInvestPrice * 0.8)
+    : rawInvestPrice;
+  const pendingSummary =
+    p.away && hasAwayActivity(p.away) ? summarizeReport(s, p, serverNow) : null;
+  const activeReport = showReport ? pendingSummary || p.lastReport : null;
+  const saveCfg = (nextCfg) => {
+    setCfgDraft(nextCfg);
+    run({ kind: "auto_cfg", autoCfg: nextCfg });
+  };
+  return (
+    <main className="game">
+      <header>
+        <b>
+          {face(id)} {p.name}
+        </b>
+        <small className="timer">
+          {!live
+            ? "Đang kết nối…"
+            : s.paused
+              ? "TẠM DỪNG"
+              : left
+                ? (s.trial ? "THỬ " : "CÒN ") +
+                  [
+                    Math.floor(left / 3600),
+                    Math.floor(left / 60) % 60,
+                    left % 60,
+                  ]
+                    .map((x) => ("0" + x).slice(-2))
+                    .join(":")
+                : "ĐÃ CHỐT HẠNG"}
+        </small>
+        <button
+          onClick={async () => {
+            await api("logout");
+            location.reload();
+          }}
+        >
+          Thoát
+        </button>
+      </header>
+      <div className="stats">
+        <span>
+          Tiền mặt<b>{money(p.cash)} xu</b>
+        </span>
+        <span>
+          Tài sản ròng<b>{money(total(s, id))}</b>
+        </span>
+        <span>
+          Hạng
+          <b>
+            #{ranked.filter((a) => total(s, a.id) > total(s, id)).length + 1}
+          </b>
+        </span>
+        <span>
+          Thể lực
+          <b>
+            ⚡{stamina} · {effPct}%
+          </b>
+        </span>
+      </div>
+      {(buffs.shield || buffs.discount || buffs.lucky > 0) && (
+        <div className="buffBar">
+          {buffs.shield && <span>🛡️ Khiên bật</span>}
+          {buffs.discount && <span>🎟️ Giảm 20%</span>}
+          {buffs.lucky > 0 && <span>🍀 May mắn ×{buffs.lucky}</span>}
+        </div>
+      )}
+      {tab === 0 ? (
+        <>
+          <div className="mapWrap">
+            <Board {...{ s, id, pick, step, selected, profiles, faces }} />
+            {s.feed?.[0] && (
+              <button
+                className="liveFeed"
+                onClick={() => pick(s.feed[0].pos)}
+                title="Chạm để xem ô trên bản đồ"
+              >
+                {s.feed[0].auto ? "🤖 " : "🎲 "}
+                <b>{s.feed[0].name}</b> {s.feed[0].text}
+              </button>
+            )}
+          </div>
+          <article className="panel">
+            <small>
+              Ô {i}　·　{t.region}
+            </small>
+            <h2>
+              {t.place}{" "}
+              {selected !== null && (
+                <button onClick={() => pick(null)}>Về ô {p.pos}</button>
+              )}
+            </h2>
+            {t.price ? (
+              <div className="row">
+                <span>
+                  {t.name} ·{" "}
+                  {d ? s.players[d.id].name + " · Cấp " + d.level : "Đất trống"}
+                  {listing && " · Đang rao"}
+                  <br />
+                  Thuê {money(rent(i, d?.level || 0, s))}
+                  {listing && " · Giá hệ thống " + money(value(i, d?.level || 0, s))}
+                </span>
+                {listing && listing.sellerId !== id ? (
+                  <button
+                    className="buy"
+                    disabled={disabled || p.cash < listing.askPrice}
+                    onClick={() => run({ kind: "market_buy", lid: listing.lid })}
+                  >
+                    Mua lại · {money(listing.askPrice)}
+                  </button>
+                ) : (!d && i === p.pos) || (d?.id === id && d.level < 100) ? (
+                  <button
+                    className="buy"
+                    disabled={disabled}
+                    onClick={() =>
+                      run({ kind: "invest", i, level: d?.level ?? -1 })
+                    }
+                  >
+                    {d ? "Xây +1" : "Mua"} ·{" "}
+                    {money(finalInvestPrice)}
+                    {buffs.discount ? " (−20%)" : ""}
+                  </button>
+                ) : (
+                  <b>{money(value(i, d?.level || 0, s))} xu</b>
+                )}
+              </div>
+            ) : (
+              <p>
+                {t.type} ·{" "}
+                {i === 0
+                  ? "Xuất phát"
+                  : t.type === "Cơ hội"
+                    ? "Rút thẻ Cơ hội gia đình"
+                    : t.type === "Biến cố"
+                      ? "Rút thẻ Biến cố bất ngờ"
+                      : "+" +
+                        money((s.rules ?? defaults).salary) +
+                        " xu nếu đủ 30 phút"}
+              </p>
+            )}
+            <p className="notice" aria-live="polite">
+              {p.log[0] || "Kéo bản đồ, chụm hai ngón để thu phóng."}
+            </p>
+            <button
+              disabled={disabled}
+              className="primary"
+              onClick={() => run({ kind: "roll" })}
+            >
+              {p.dice.length
+                ? p.dice.map((x, k) => (
+                    <span className="die" key={k}>
+                      {x}
+                    </span>
+                  ))
+                : "🎲 "}
+              {s.paused
+                ? "Mùa đang tạm dừng"
+                : !left
+                  ? "Hết mùa"
+                  : "Gieo xúc xắc"}
+            </button>
+          </article>
+        </>
+      ) : (
+        <article className="list">
+          {tab === 1 ? (
+            <>
+              <div className="subTabs">
+                <button
+                  className={landSub === "mine" ? "active" : ""}
+                  onClick={() => setLandSub("mine")}
+                >
+                  Đất của tôi
+                </button>
+                <button
+                  className={landSub === "market" ? "active" : ""}
+                  onClick={() => setLandSub("market")}
+                >
+                  Chợ đất ({market.length})
+                </button>
+              </div>
+              {landSub === "mine" ? (
+                <>
+                  <h2>Đất của {p.name}</h2>
+                  <p>Chạm vào lô đất để nâng cấp hoặc rao bán trên chợ.</p>
+                  {!s.lots.some((l) => l?.id === id) && (
+                    <p>Gieo đến đất trống rồi chọn Mua.</p>
+                  )}
+                  {tiles.map(({ i, place }) => {
+                    const lot = s.lots[i];
+                    if (lot?.id !== id) return null;
+                    const listed = market.find((m) => m.lotIdx === i);
+                    return (
+                      <div className="lotRow" key={i}>
+                        <button
+                          className="lotMain"
+                          onClick={() => {
+                            pick(i);
+                            show(0);
+                          }}
+                        >
+                          <span>
+                            {place} · Ô {i}
+                          </span>
+                          <b>Cấp {lot.level}</b>
+                        </button>
+                        {listed ? (
+                          <button
+                            className="miniBtn muted"
+                            disabled={disabled}
+                            onClick={() =>
+                              run({ kind: "market_cancel", lid: listed.lid })
+                            }
+                          >
+                            Hủy rao
+                          </button>
+                        ) : (
+                          <button
+                            className="miniBtn"
+                            disabled={disabled}
+                            onClick={() => setSellIdx(i)}
+                          >
+                            Rao bán
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </>
+              ) : (
+                <>
+                  <h2>Chợ đất gia đình</h2>
+                  <p>Mua lại lô đất người nhà đang rao. Xếp hạng vẫn tính theo giá hệ thống.</p>
+                  {!market.length && (
+                    <p className="emptyNote">
+                      Chưa có lô đất nào được rao bán. Vào mục &ldquo;Đất của tôi&rdquo; để đăng bán.
+                    </p>
+                  )}
+                  <div className="cardList">
+                    {market.map((m) => {
+                      const lot = s.lots[m.lotIdx];
+                      if (!lot) return null;
+                      const seller = s.players[m.sellerId];
+                      const sysVal = value(m.lotIdx, lot.level, s);
+                      return (
+                        <div className="famCard" key={m.lid}>
+                          <div className="famHead">
+                            <b>
+                              {tiles[m.lotIdx].place} · Cấp {lot.level}
+                            </b>
+                            <span className="priceTag">{money(m.askPrice)} xu</span>
+                          </div>
+                          <small>
+                            Người bán: {face(seller.id)} {seller.name} · Giá hệ thống:{" "}
+                            {money(sysVal)} xu
+                          </small>
+                          {m.note && <p className="famNote">&ldquo;{m.note}&rdquo;</p>}
+                          <div className="famFoot">
+                            <button
+                              className="miniBtn muted"
+                              onClick={() => {
+                                pick(m.lotIdx);
+                                show(0);
+                              }}
+                            >
+                              Xem ô {m.lotIdx}
+                            </button>
+                            {m.sellerId === id ? (
+                              <button
+                                className="miniBtn muted"
+                                disabled={disabled}
+                                onClick={() =>
+                                  run({ kind: "market_cancel", lid: m.lid })
+                                }
+                              >
+                                Hủy rao
+                              </button>
+                            ) : (
+                              <button
+                                className="buy miniBtn"
+                                disabled={disabled || p.cash < m.askPrice}
+                                onClick={() =>
+                                  run({ kind: "market_buy", lid: m.lid })
+                                }
+                              >
+                                Mua lại
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </>
+          ) : tab === 2 ? (
+            <>
+              <div className="subTabs four">
+                {[
+                  ["rank", "Hạng"],
+                  ["titles", "Danh hiệu"],
+                  ["feed", "Bảng tin"],
+                  ["project", "Dự án"],
+                ].map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    className={rankSub === k ? "active" : ""}
+                    onClick={() => setRankSub(k)}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+              {rankSub === "rank" ? (
+                <>
+                  <h2>Bảng xếp hạng</h2>
+                  <p>Tiền mặt + giá trị đất và công trình. Chạm 🎁 để tặng xu.</p>
+                  {ranked.map((a) => (
+                    <div className="row rankRow" key={a.id}>
+                      <span>
+                        #
+                        {ranked.filter((b) => total(s, b.id) > total(s, a.id))
+                          .length + 1}
+                        　{face(a.id)} {a.name}{" "}
+                        {topIconByPlayer[a.id] && (
+                          <span className="titleBadge" title="Danh hiệu dẫn đầu">
+                            {topIconByPlayer[a.id]}
+                          </span>
+                        )}
+                      </span>
+                      <span className="rankRight">
+                        <b>{money(total(s, a.id))}</b>
+                        {a.id !== id && (
+                          <button
+                            className="giftBtn"
+                            disabled={disabled || p.cash < 1000}
+                            aria-label={"Tặng quà cho " + a.name}
+                            onClick={() => setGiftTarget(a)}
+                          >
+                            🎁
+                          </button>
+                        )}
+                      </span>
+                    </div>
+                  ))}
+                </>
+              ) : rankSub === "titles" ? (
+                <>
+                  <h2>Danh hiệu gia đình</h2>
+                  <p>Tự động cập nhật theo thành tích suốt mùa.</p>
+                  <div className="cardList">
+                    {titles.map((tInfo) => {
+                      const winner =
+                        tInfo.winnerId !== null ? s.players[tInfo.winnerId] : null;
+                      return (
+                        <div className="famCard titleCard" key={tInfo.id}>
+                          <div className="famHead">
+                            <b>
+                              {tInfo.icon} {tInfo.title}
+                            </b>
+                            {winner ? (
+                              <span className="winnerChip">
+                                {face(winner.id)} {winner.name}
+                              </span>
+                            ) : (
+                              <span className="winnerChip empty">Chưa có</span>
+                            )}
+                          </div>
+                          <small>
+                            {tInfo.desc}
+                            {winner
+                              ? " · " + money(tInfo.value) + " " + tInfo.unit
+                              : ""}
+                          </small>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : rankSub === "feed" ? (
+                <>
+                  <h2>Bảng tin gia đình</h2>
+                  <p>Hoạt động gần nhất của cả nhà. Thả cảm xúc để cổ vũ nhé!</p>
+                  {!(s.feed?.length > 0) && (
+                    <p className="emptyNote">Chưa có hoạt động nào.</p>
+                  )}
+                  <div className="cardList">
+                    {(s.feed || []).map((item, idx) => (
+                      <div className="famCard feedCard" key={item.fid || idx}>
+                        <div className="famHead">
+                          <span className="feedText">
+                            {feedIcon(item)}
+                            <b>{item.name}</b> {item.text}
+                          </span>
+                          <small>{item.at ? formatTime(item.at) : ""}</small>
+                        </div>
+                        <div className="feedActions">
+                          <div className="reactions">
+                            {FEED_REACTIONS.map((emoji) => {
+                              const users = item.reactions?.[emoji] || [];
+                              const mine = users.includes(id);
+                              return (
+                                <button
+                                  key={emoji}
+                                  className={"reactBtn" + (mine ? " on" : "")}
+                                  disabled={disabled || !item.fid}
+                                  onClick={() =>
+                                    run({
+                                      kind: "react_feed",
+                                      fid: item.fid,
+                                      emoji,
+                                    })
+                                  }
+                                >
+                                  {emoji}
+                                  {users.length > 0 ? " " + users.length : ""}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {Number.isInteger(item.pos) && (
+                            <button
+                              className="miniBtn muted"
+                              onClick={() => {
+                                pick(item.pos);
+                                show(0);
+                              }}
+                            >
+                              Ô {item.pos}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <h2>Dự án chung</h2>
+                  <p>Cả nhà cùng góp xu xây công trình, hoàn thành ai cũng có thưởng!</p>
+                  <div className="famCard projectCard">
+                    <div className="famHead">
+                      <b>🏗️ {project.name}</b>
+                      <span className="priceTag">
+                        {Math.min(
+                          100,
+                          Math.floor((project.current / project.target) * 100),
+                        )}
+                        %
+                      </span>
+                    </div>
+                    <small>{project.desc}</small>
+                    <div className="questBar">
+                      <i
+                        style={{
+                          width:
+                            Math.min(
+                              100,
+                              Math.round((project.current / project.target) * 100),
+                            ) + "%",
+                        }}
+                      />
+                    </div>
+                    <small>
+                      Đã góp <b>{money(project.current)}</b> /{" "}
+                      {money(project.target)} xu · Thưởng mỗi người: +
+                      {money(project.rewardCash)} xu{" "}
+                      {project.rewardItem ? ITEM_DEFS[project.rewardItem]?.icon : ""}
+                    </small>
+                    <div className="quickAmts">
+                      {[50000, 100000, 200000].map((v) => (
+                        <button
+                          key={v}
+                          className={projAmt === v ? "chipBtn active" : "chipBtn"}
+                          onClick={() => setProjAmt(v)}
+                        >
+                          {money(v)}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      className="primary"
+                      disabled={disabled || p.cash < projAmt}
+                      onClick={() =>
+                        run({ kind: "project_contribute", amount: projAmt })
+                      }
+                    >
+                      Góp {money(projAmt)} xu
+                    </button>
+                  </div>
+                  <h3>Đóng góp hiện tại</h3>
+                  {Object.keys(project.contributions || {}).length === 0 ? (
+                    <p className="emptyNote">Hãy là người đầu tiên góp xu nhé!</p>
+                  ) : (
+                    Object.entries(project.contributions)
+                      .sort((a, b) => b[1] - a[1])
+                      .map(([pid, amt]) => {
+                        const m = s.players[Number(pid)];
+                        if (!m) return null;
+                        return (
+                          <div className="row" key={pid}>
+                            <span>
+                              {face(m.id)} {m.name}
+                            </span>
+                            <b>{money(amt)} xu</b>
+                          </div>
+                        );
+                      })
+                  )}
+                  {project.completed?.length > 0 && (
+                    <>
+                      <h3>Dự án đã hoàn thành</h3>
+                      <div className="cardList">
+                        {project.completed.map((c, idx) => (
+                          <div className="famCard" key={idx}>
+                            <div className="famHead">
+                              <b>✅ {c.name}</b>
+                              <small>{formatTime(c.doneAt)}</small>
+                            </div>
+                            <small>
+                              Mục tiêu {money(c.target)} xu · Mỗi người đã nhận +
+                              {money(c.rewardCash)} xu
+                            </small>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+            </>
+          ) : tab === 3 ? (
+            <>
+              <h2>Túi đồ</h2>
+              <p>Nhận vật phẩm từ nhiệm vụ hoặc thẻ Cơ hội.</p>
+              <div className="bagGrid">
+                {Object.values(ITEM_DEFS).map((def) => {
+                  const count = items[def.id] || 0;
+                  const active =
+                    (def.id === "shield" && buffs.shield) ||
+                    (def.id === "discount" && buffs.discount) ||
+                    (def.id === "lucky" && buffs.lucky > 0);
+                  return (
+                    <div className="bagCard" key={def.id}>
+                      <div className="bagHead">
+                        <b>
+                          {def.icon} {def.name}
+                        </b>
+                        <span>×{count}</span>
+                      </div>
+                      <small>{def.desc}</small>
+                      <button
+                        className={active ? "reportOpenBtn" : "buy"}
+                        disabled={disabled || count <= 0}
+                        onClick={() => run({ kind: "use_item", itemId: def.id })}
+                      >
+                        {active && def.id !== "lucky" ? "Đang bật" : "Dùng"}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              <h3>Nhiệm vụ hằng ngày</h3>
+              <p>Làm mới mỗi 00:00 giờ Việt Nam. Hoàn thành để nhận thêm xu.</p>
+              <div className="questList">
+                {activeDaily.quests.map((q) => {
+                  const done = q.progress >= q.target;
+                  const pct = Math.min(100, Math.round((q.progress / q.target) * 100));
+                  return (
+                    <div
+                      className={"questCard" + (q.claimed ? " claimed" : "")}
+                      key={q.id}
+                    >
+                      <div className="questHead">
+                        <b>{q.title}</b>
+                        <span>
+                          +{money(q.reward)} xu
+                          {q.item ? " " + ITEM_DEFS[q.item].icon : ""}
+                        </span>
+                      </div>
+                      <small>{q.desc}</small>
+                      <div className="questBar">
+                        <i style={{ width: pct + "%" }} />
+                      </div>
+                      <div className="questFoot">
+                        <span>
+                          {q.progress}/{q.target}
+                        </span>
+                        {q.claimed ? (
+                          <span className="questDone">Đã nhận</span>
+                        ) : done ? (
+                          <button
+                            className="buy"
+                            disabled={disabled}
+                            onClick={() => run({ kind: "claim_quest", qid: q.id })}
+                          >
+                            Nhận thưởng
+                          </button>
+                        ) : (
+                          <span>Đang làm</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            (() => {
+              const autoMembers = s.players.filter((q) => q.auto);
+              const due = nextAutoDue(s);
+              const waitSec = Number.isFinite(due)
+                ? Math.max(0, Math.ceil((due - serverNow) / 1000))
+                : null;
+              const waitText =
+                waitSec === null
+                  ? "—"
+                  : String(Math.floor(waitSec / 60)).padStart(2, "0") +
+                    ":" +
+                    String(waitSec % 60).padStart(2, "0");
+              return (
+                <>
+                  <h2>Ủy thác tự động</h2>
+                  <p>
+                    Hệ thống tự điều hành hoàn toàn: khi bắt đầu mùa mới, cả nhà
+                    mặc định bật chiến lược <b>Cân bằng</b>. Khi bạn đăng nhập,
+                    ủy thác tự tạm ngắt để bạn chơi tay; sau 5 phút rời game,
+                    server tự bật lại.
+                  </p>
+                  <div className="autoStatusCard">
+                    <div className="autoStatusRow">
+                      <span>Trạng thái của bạn</span>
+                      <b>{p.auto ? "🤖 Đang tự động" : "🎮 Đang chơi trực tiếp"}</b>
+                    </div>
+                    <div className="autoStatusRow">
+                      <span>Lượt ủy thác kế tiếp</span>
+                      <b>{waitSec === 0 ? "Đang xử lý…" : waitText}</b>
+                    </div>
+                    <div className="autoStatusRow">
+                      <span>Đang bật ủy thác</span>
+                      <b>
+                        {autoMembers.length}/{s.players.length} thành viên
+                      </b>
+                    </div>
+                    {autoMembers.length > 0 && (
+                      <div className="autoChips">
+                        {autoMembers.map((m) => (
+                          <span key={m.id}>
+                            {face(m.id)} {m.name}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <h3>Chọn chiến lược khi bạn vắng mặt</h3>
+              <div className="strategyGrid">
+                {Object.entries(strategies).map(([key, item]) => (
+                  <button
+                    key={key}
+                    className={
+                      "strategyBtn" +
+                      (currentAutoCfg.strategy === key ? " selected" : "")
+                    }
+                    disabled={disabled}
+                    onClick={() => {
+                      const nextCfg =
+                        key === "custom"
+                          ? { ...cfgDraft, strategy: "custom" }
+                          : {
+                              strategy: key,
+                              roll: item.roll,
+                              buy: item.buy,
+                              build: item.build,
+                              reserve: item.reserve,
+                              minPrice: item.minPrice,
+                              maxPrice: item.maxPrice,
+                              maxLevel: item.maxLevel,
+                            };
+                      saveCfg(nextCfg);
+                    }}
+                  >
+                    <b>{item.label}</b>
+                    <small>{item.desc}</small>
+                  </button>
+                ))}
+              </div>
+              {currentAutoCfg.strategy === "custom" && (
+                <div className="customCfg">
+                  <div className="cfgToggles">
+                    {[
+                      ["roll", "Tự gieo"],
+                      ["buy", "Tự mua"],
+                      ["build", "Tự xây"],
+                    ].map(([k, lbl]) => (
+                      <label key={k}>
+                        <input
+                          type="checkbox"
+                          checked={!!cfgDraft[k]}
+                          onChange={(e) =>
+                            setCfgDraft({ ...cfgDraft, [k]: e.target.checked })
+                          }
+                        />{" "}
+                        {lbl}
+                      </label>
+                    ))}
+                  </div>
+                  <label className="cfgNum">
+                    Dự phòng (xu)
+                    <input
+                      type="number"
+                      min="0"
+                      max="50000000"
+                      step="10000"
+                      value={cfgDraft.reserve}
+                      onChange={(e) =>
+                        setCfgDraft({
+                          ...cfgDraft,
+                          reserve: Math.max(0, parseInt(e.target.value || "0", 10)),
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="cfgNum">
+                    Giá đất tối đa (xu)
+                    <input
+                      type="number"
+                      min="0"
+                      max="10000000"
+                      step="10000"
+                      value={cfgDraft.maxPrice}
+                      onChange={(e) =>
+                        setCfgDraft({
+                          ...cfgDraft,
+                          maxPrice: Math.max(0, parseInt(e.target.value || "0", 10)),
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="cfgNum">
+                    Cấp nâng tối đa
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={cfgDraft.maxLevel}
+                      onChange={(e) =>
+                        setCfgDraft({
+                          ...cfgDraft,
+                          maxLevel: Math.min(
+                            100,
+                            Math.max(0, parseInt(e.target.value || "0", 10)),
+                          ),
+                        })
+                      }
+                    />
+                  </label>
+                  <button
+                    className="buy"
+                    disabled={disabled}
+                    onClick={() => saveCfg({ ...cfgDraft, strategy: "custom" })}
+                  >
+                    Lưu tùy chỉnh
+                  </button>
+                </div>
+              )}
+              {(pendingSummary || p.lastReport) && (
+                <button
+                  className="reportOpenBtn"
+                  onClick={() => setShowReport(true)}
+                >
+                  Xem báo cáo khi quay lại
+                </button>
+              )}
+              <p>
+                Mỗi giờ cả nhà nhận {money((s.rules ?? defaults).income)} xu. Âm
+                tiền vẫn được gieo. Mỗi điểm lương trên đường hồi sau 30 phút.
+              </p>
+              <h2>Nhật ký · {p.rolls} lượt</h2>
+              {p.log.map((m, i) => (
+                <p key={i}>{m}</p>
+              ))}
+                </>
+              );
+            })()
+          )}
+        </article>
+      )}
+      {activeReport && (
+        <ReportCard
+          report={activeReport}
+          ackLabel={pendingSummary ? "Đã hiểu" : "Đóng"}
+          onClose={async () => {
+            setShowReport(false);
+            if (pendingSummary) await run({ kind: "report_ack" });
+          }}
+        />
+      )}
+      {giftTarget && (
+        <GiftModal
+          target={giftTarget}
+          face={face}
+          maxCash={p.cash}
+          onClose={() => setGiftTarget(null)}
+          onSend={async (amount, noteText) => {
+            await run({
+              kind: "gift_cash",
+              to: giftTarget.id,
+              amount,
+              note: noteText,
+            });
+            setGiftTarget(null);
+          }}
+        />
+      )}
+      {sellIdx !== null && s.lots[sellIdx]?.id === id && (
+        <ListLotModal
+          lotIdx={sellIdx}
+          lot={s.lots[sellIdx]}
+          s={s}
+          onClose={() => setSellIdx(null)}
+          onConfirm={async (price, noteText) => {
+            await run({
+              kind: "market_list",
+              i: sellIdx,
+              price,
+              note: noteText,
+            });
+            setSellIdx(null);
+          }}
+        />
+      )}
+      {err && (
+        <button className="error" onClick={() => warn("")}>
+          {err} ×
+        </button>
+      )}
+      <nav>
+        {[
+          "Bản đồ",
+          "Nhà đất",
+          "Xếp hạng",
+          "Nhiệm vụ",
+          p.auto ? "Tự động ✓" : "Ủy thác",
+        ].map((n, i) => (
+          <button
+            key={i}
+            className={tab === i ? "active" : ""}
+            aria-current={tab === i ? "page" : undefined}
+            onClick={() => {
+              show(i);
+              warn("");
+            }}
+          >
+            {i === 3 && claimableCount > 0 && (
+              <span className="navBadge">{claimableCount}</span>
+            )}
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d={icons[i]} />
+            </svg>
+            {n}
+          </button>
+        ))}
+      </nav>
+    </main>
+  );
+}
+createRoot(document.getElementById("root")).render(
+  /\/admin\/?$/.test(location.pathname) ? <Admin faces={faces} /> : <App />,
+);

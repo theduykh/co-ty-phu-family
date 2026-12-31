@@ -1,0 +1,245 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  create,
+  act,
+  advance,
+  H,
+  tiles,
+  total,
+  value,
+  interval,
+  stagger,
+  summarizeReport,
+  hasAwayActivity,
+  strategies,
+  staminaRate,
+  MAX_STAMINA,
+  computeTitles,
+  PROJECT_TEMPLATES,
+} from "./game.js";
+const start = Date.now(),
+  die = () => 1;
+test("96 ô, 10 người, tranh mua, trả tiền thuê, tiền âm", () => {
+  const s = create(start);
+  assert.equal(tiles.length, 96);
+  assert.equal(s.players.length, 13);
+  const roll = (id) => act(s, id, { kind: "roll" }, start, die);
+  roll(0);
+  roll(1);
+  const buy = { kind: "invest", i: 2, level: -1 };
+  act(s, 0, buy, start);
+  assert.throws(() => act(s, 1, buy, start));
+  s.players[0].cash = 10000000;
+  const n = total(s, 0);
+  for (let level = 0; level < 100; level++) act(s, 0, { ...buy, level }, start);
+  assert.equal(total(s, 0), n);
+  assert.throws(() => act(s, 0, { ...buy, level: 100 }, start));
+  s.players[2].cash = 0;
+  roll(2);
+  assert(s.players[2].cash < 0);
+  assert.equal(n - total(s, 0), s.players[2].cash);
+  roll(2);
+  assert.equal(s.players[2].pos, 4);
+});
+test("ủy thác mặc định bật, hàng chờ cách nhau 20 giây, gieo tay dừng tự động", () => {
+  const s = create(start);
+  assert(s.players.every((p) => p.auto && p.autoCfg.strategy === "balanced"));
+  // Turn off others except player 0 to test single-player auto buy cleanly
+  for (let id = 1; id < s.players.length; id++) s.players[id].auto = false;
+  advance(s, start + interval + 12 * stagger, die);
+  assert.equal(s.lots[2].id, 0);
+  const copy = JSON.parse(JSON.stringify(s));
+  advance(copy, start + interval + 12 * stagger, die);
+  assert.deepEqual(copy, s);
+  act(copy, 0, { kind: "roll" }, start + interval + 12 * stagger, die);
+  advance(copy, start + H + 12 * stagger, die);
+  assert.equal(copy.players[0].rolls, 2);
+  assert.equal(copy.players[1].cash, 1005000);
+  // Test 20s staggered queue when all 13 players are on auto
+  const q = create(start);
+  advance(q, start + interval, die);
+  assert.equal(q.players.filter((p) => p.rolls === 1).length, 1);
+  advance(q, start + interval + stagger, die);
+  assert.equal(q.players.filter((p) => p.rolls === 1).length, 2);
+  advance(q, start + interval + 12 * stagger, die);
+  assert.equal(q.players.filter((p) => p.rolls === 1).length, 13);
+  assert(q.feed.length > 0);
+});
+test("khóa sau 72 giờ, 8640 lượt, không vượt cấp", () => {
+  const s = create(start);
+  for (const p of s.players) p.auto = true;
+  advance(s, start + 90 * H, () => 1 + Math.floor(Math.random() * 6));
+  assert.equal(s.tick, 864);
+  assert(s.players.every((p) => p.rolls === 864));
+  assert(s.lots.every((d) => !d || d.level <= 100));
+  assert.throws(() => act(s, 1, { kind: "roll" }, s.end, die));
+  console.log("Snapshot bytes", Buffer.byteLength(JSON.stringify(s)));
+});
+test("chiến lược ủy thác, báo cáo quay lại và nhiệm vụ hằng ngày", () => {
+  const s = create(start);
+  assert.equal(Object.keys(strategies).length, 7);
+  // Saver does not buy even when landing on unowned land
+  for (let id = 0; id < s.players.length; id++) s.players[id].auto = false;
+  act(s, 0, { kind: "auto", on: true, autoCfg: { strategy: "saver" } }, start);
+  // Custom with roll: false stays put
+  act(
+    s,
+    1,
+    {
+      kind: "auto",
+      on: true,
+      autoCfg: {
+        strategy: "custom",
+        roll: false,
+        buy: false,
+        build: false,
+        reserve: 200000,
+        maxPrice: 100000,
+        maxLevel: 5,
+      },
+    },
+    start,
+  );
+  // Balanced buys tile 2
+  act(s, 2, { kind: "auto", on: true, autoCfg: { strategy: "balanced" } }, start);
+  advance(s, start + interval + 12 * stagger, die);
+  assert.equal(s.players[0].rolls, 1);
+  assert.equal(s.lots[2].id, 2);
+  assert.equal(s.players[1].rolls, 0);
+  // Developer upgrades owned lot from afar
+  s.lots[5] = { id: 3, level: 0 };
+  act(
+    s,
+    3,
+    { kind: "auto", on: true, autoCfg: { strategy: "developer" } },
+    start + interval + 12 * stagger,
+  );
+  advance(s, start + 2 * interval + 12 * stagger, die);
+  assert.equal(s.lots[5].level, 1);
+  // Returning-player report tracks activity & rentIn
+  act(s, 4, { kind: "roll" }, start + 2 * interval + 12 * stagger, die); // lands on tile 2 owned by player 2
+  const rep = summarizeReport(s, s.players[2], start + 2 * interval + 12 * stagger);
+  assert(hasAwayActivity(rep));
+  assert.equal(rep.rolls, 2);
+  assert.equal(rep.buys, 2);
+  assert(rep.rentIn > 0);
+  act(s, 2, { kind: "report_ack" }, start + 2 * interval + 12 * stagger);
+  assert.equal(s.players[2].lastReport.buys, 2);
+  assert.equal(hasAwayActivity(s.players[2].away), false);
+  // Daily quests: claim earn quest once, reject duplicate claim
+  const earnQ = s.players[2].daily.quests.find((q) => q.id === "earn");
+  assert.equal(earnQ.progress, earnQ.target);
+  const beforeCash = s.players[2].cash;
+  act(s, 2, { kind: "claim_quest", qid: "earn" }, start + 2 * interval + 12 * stagger);
+  assert.equal(s.players[2].cash, beforeCash + earnQ.reward);
+  assert.throws(() =>
+    act(s, 2, { kind: "claim_quest", qid: "earn" }, start + 2 * interval + 12 * stagger),
+  );
+  // Next day resets daily quests
+  const nextDay = start + 25 * H;
+  act(s, 2, { kind: "auto", on: false }, nextDay);
+  assert.equal(
+    s.players[2].daily.quests.find((q) => q.id === "earn").claimed,
+    false,
+  );
+});
+test("thể lực, thẻ sự kiện và vật phẩm hoạt động đúng", () => {
+  assert.equal(staminaRate(100), 1.2);
+  assert.equal(staminaRate(60), 1.0);
+  assert.equal(staminaRate(40), 0.8);
+  assert.equal(staminaRate(20), 0.5);
+  assert.equal(staminaRate(5), 0.2);
+  const s = create(start);
+  // Stamina decreases on manual roll and recovers on tick
+  act(s, 0, { kind: "roll" }, start, die);
+  assert.equal(s.players[0].stamina, MAX_STAMINA - 1);
+  advance(s, start + interval, die);
+  assert.equal(s.players[0].stamina, MAX_STAMINA);
+  // Rolling still works at 0 stamina and energy item restores +30
+  s.players[0].stamina = 0;
+  act(s, 0, { kind: "roll" }, start + interval, die);
+  assert.equal(s.players[0].stamina, 0);
+  act(s, 0, { kind: "use_item", itemId: "energy" }, start + interval);
+  assert.equal(s.players[0].stamina, 30);
+  // Shield blocks 1 rent payment
+  s.lots[2] = { id: 1, level: 0 };
+  act(s, 2, { kind: "use_item", itemId: "shield" }, start + interval);
+  const cashBefore = s.players[2].cash;
+  act(s, 2, { kind: "roll" }, start + interval, die); // lands on tile 2
+  assert.equal(s.players[2].cash, cashBefore);
+  assert.equal(s.players[2].buffs.shield, false);
+  // Discount reduces invest cost by 20%
+  s.players[3].pos = 2;
+  s.lots[2] = null;
+  s.players[3].items.discount = 1;
+  act(s, 3, { kind: "use_item", itemId: "discount" }, start + interval);
+  const p3Cash = s.players[3].cash;
+  act(s, 3, { kind: "invest", i: 2, level: -1 }, start + interval);
+  assert.equal(p3Cash - s.players[3].cash, Math.round(52000 * 0.8));
+  // Event card recorded when landing on Cơ hội (tile 6)
+  s.players[4].pos = 4;
+  act(s, 4, { kind: "roll" }, start + interval, die); // lands on tile 6 (Cơ hội)
+  assert.equal(s.players[4].lastCard.kind, "chance");
+});
+test("vị trí bắt đầu ngẫu nhiên không trùng nhau khi tạo mùa mới", () => {
+  const s = create(start, undefined, Math.random);
+  const positions = s.players.map((p) => p.pos);
+  assert.equal(new Set(positions).size, 13);
+  assert(positions.every((pos) => pos >= 0 && pos < 96));
+});
+test("giai đoạn 3: bảng tin cảm xúc, tặng quà, chợ đất, dự án chung và danh hiệu", () => {
+  const s = create(start);
+  // Gift cash
+  act(s, 0, { kind: "gift_cash", to: 1, amount: 50000, note: "Chúc vui" }, start);
+  assert.equal(s.players[0].cash, 950000);
+  assert.equal(s.players[1].cash, 1050000);
+  assert.equal(s.players[0].stats.gifted, 50000);
+  assert.throws(() => act(s, 0, { kind: "gift_cash", to: 0, amount: 10000 }, start));
+  // Feed reactions toggle
+  const fid = s.feed[0].fid;
+  act(s, 1, { kind: "react_feed", fid, emoji: "❤️" }, start);
+  assert.deepEqual(s.feed[0].reactions["❤️"], [1]);
+  act(s, 1, { kind: "react_feed", fid, emoji: "❤️" }, start);
+  assert.equal(s.feed[0].reactions["❤️"], undefined);
+  // Market list, buy, cancel
+  s.lots[2] = { id: 0, level: 2 };
+  const sysVal = value(2, 2, s);
+  assert.throws(() =>
+    act(s, 0, { kind: "market_list", i: 2, price: 1000 }, start),
+  );
+  act(
+    s,
+    0,
+    { kind: "market_list", i: 2, price: sysVal, note: "Lô đẹp" },
+    start,
+  );
+  const lid = s.market[0].lid;
+  const p0Before = s.players[0].cash;
+  const p2Before = s.players[2].cash;
+  act(s, 2, { kind: "market_buy", lid }, start);
+  assert.equal(s.lots[2].id, 2);
+  assert.equal(s.players[0].cash, p0Before + sysVal);
+  assert.equal(s.players[2].cash, p2Before - sysVal);
+  assert.equal(s.market.length, 0);
+  // Market cancel
+  act(s, 2, { kind: "market_list", i: 2, price: sysVal }, start);
+  const lid2 = s.market[0].lid;
+  assert.throws(() => act(s, 0, { kind: "market_cancel", lid: lid2 }, start));
+  act(s, 2, { kind: "market_cancel", lid: lid2 }, start);
+  assert.equal(s.market.length, 0);
+  // Cooperative project completion rewards all 10 players & starts next project
+  s.players[3].cash = 3000000;
+  act(s, 3, { kind: "project_contribute", amount: 1000000 }, start);
+  assert.equal(s.project.current, 1000000);
+  const p4Before = s.players[4].cash;
+  act(s, 3, { kind: "project_contribute", amount: 1000000 }, start);
+  assert.equal(s.project.completed.length, 1);
+  assert.equal(s.project.id, PROJECT_TEMPLATES[1].id);
+  assert.equal(s.players[4].cash, p4Before + PROJECT_TEMPLATES[0].rewardCash);
+  // Titles
+  const titles = computeTitles(s);
+  assert.equal(titles.length, 9);
+  assert.equal(titles.find((t) => t.id === "generous").winnerId, 3);
+  assert.equal(titles.find((t) => t.id === "landlord").winnerId, 2);
+});
