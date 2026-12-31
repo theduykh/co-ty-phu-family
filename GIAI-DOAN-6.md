@@ -1,6 +1,6 @@
 # Giai đoạn 6 · Mở rộng bản đồ Bến Tre
 
-**Đã kiểm thử cục bộ.** Chưa nghiệm thu trên điện thoại thật hoặc phát hành lên VPS.
+**Đã triển khai lên VPS ngày 31/12/2026** từ commit `d5f1619`. Docker báo healthy. Game, quản trị, API sảnh và các tệp giao diện trả HTTP 200. Cần nghiệm thu thêm trên điện thoại thật.
 
 ## Hình dáng và địa danh
 
@@ -25,4 +25,4 @@
 | Tỷ lệ đất cách đường tối đa 80 đơn vị, tính cả đường làng | 94,1%, 94,8% và 92,1% trên ba cù lao |
 | Kiểm thử | 13/13 đạt, build thành công, game PASS, ADMIN PASS |
 
-Kiểm tra hình học bằng `npm.cmd test`. Kiểm thử trình duyệt bằng `node smoke.js` sau khi build. Ảnh toàn cảnh và khu chợ lưu trong `output/playwright/ben-tre.png` và `output/playwright/cho-ben-tre.png`. Cần đánh giá độ mượt và dung lượng bộ nhớ trên điện thoại thật trước khi phát hành.
+Kiểm tra hình học bằng `npm.cmd test`. Kiểm thử trình duyệt bằng `node smoke.js` sau khi build. Ảnh toàn cảnh và khu chợ lưu trong `output/playwright/ben-tre.png` và `output/playwright/cho-ben-tre.png`. Cần đánh giá độ mượt và dung lượng bộ nhớ trên điện thoại thật.
