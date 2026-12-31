@@ -1,5 +1,8 @@
 node_modules
 admin-access
+avatar
+output
+vps-info.txt
 deploy
 *.tar.gz
 dist

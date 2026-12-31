@@ -1,3 +1,4 @@
+import { stops } from "./geography.js";
 export const names = [
   "Mẹ",
   "Xuân Vũ",
@@ -126,31 +127,30 @@ export const regions = [
   "Giồng Trôm · Ba Tri",
   "Cù lao Minh",
 ];
-// Six stops per landmark, four legs per district. Map units are 0.001 degrees.
+// Six stops per landmark. Geometry is independent of prices and tile IDs.
 const legs = [
-  ["Chợ Bến Tre", [275, 167], [205, 158], [145, 121]],
-  ["Vườn dừa Nhơn Thạnh", [145, 121], [193, 100], [248, 119]],
-  ["Cầu Rạch Miễu", [248, 119], [292, 96], [330, 137]],
-  ["Cồn Phụng", [330, 137], [385, 138], [428, 173]],
-  ["Chợ Châu Hưng", [428, 173], [508, 163], [555, 195]],
-  ["Vườn Thới Lai", [555, 195], [625, 223], [646, 272]],
-  ["Biển Thừa Đức", [646, 272], [632, 318], [580, 327]],
-  ["Cống Ba Lai", [580, 327], [528, 282], [466, 240]],
-  ["Chợ Giồng Trôm", [466, 240], [415, 205], [349, 186]],
-  ["Làng nghề Mỹ Lồng", [349, 186], [362, 242], [432, 295]],
-  ["Chợ Ba Tri", [432, 295], [515, 336], [561, 379]],
-  ["Biển Tân Thủy", [561, 379], [519, 413], [459, 395]],
-  ["Chợ Thạnh Phú", [459, 395], [533, 504], [490, 553]],
-  ["Biển Cồn Bửng", [490, 553], [404, 475], [341, 407]],
-  ["Chợ Mỏ Cày", [341, 407], [272, 364], [219, 278]],
-  ["Vườn hoa Cái Mơn", [219, 278], [160, 201], [275, 167]],
+  "Chợ Bến Tre",
+  "Vườn dừa Nhơn Thạnh",
+  "Cầu Rạch Miễu",
+  "Cồn Phụng",
+  "Chợ Châu Hưng",
+  "Vườn Thới Lai",
+  "Biển Thừa Đức",
+  "Cống Ba Lai",
+  "Chợ Giồng Trôm",
+  "Làng nghề Mỹ Lồng",
+  "Chợ Ba Tri",
+  "Biển Tân Thủy",
+  "Chợ Thạnh Phú",
+  "Biển Cồn Bửng",
+  "Chợ Mỏ Cày",
+  "Vườn hoa Cái Mơn",
 ];
 const sites = ["Bến", "Quán", "Vườn", "Chợ", "Nhà", "Phố"];
-export const tiles = legs.flatMap(([place, a, b, c], k) =>
+export const tiles = legs.flatMap((place, k) =>
   sites.map((site, j) => {
-    const i = k * 6 + j,
-      t = (j % 3) / 3,
-      [u, v] = j < 3 ? [a, b] : [b, c];
+    const i = k * 6 + j;
+    const [x, y] = stops[i];
     const type =
       j === 0
         ? k % 4 === 0
@@ -166,8 +166,8 @@ export const tiles = legs.flatMap(([place, a, b, c], k) =>
       type,
       region: regions[k >> 2],
       price: type === "Đất" ? 40000 + (k % 4) * 12000 + j * 6000 : 0,
-      x: u[0] * (1 - t) + v[0] * t,
-      y: u[1] * (1 - t) + v[1] * t,
+      x,
+      y,
     };
   }),
 );

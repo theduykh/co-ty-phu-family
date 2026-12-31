@@ -30,7 +30,9 @@ Smoke dùng Edge và hai phiên Playwright trên 390×844 và 360×640, cổng 5
 
 Kéo để xem khu vực khác, chụm hoặc tách hai ngón để đổi tỷ lệ. Chạm vào ô để xem thông tin, dùng nút ngắm để về quân của mình. Nút bốn góc mở toàn cảnh. Xoay ngang màn hình để đặt bảng thao tác bên cạnh bản đồ.
 
-Các mô hình trong models.js được Three.js dựng một lần theo góc nhìn cố định. terrain.js giữ bộ hình dùng chung, delta.js ghép cảnh vào canvas, Board.jsx quản lý camera, quân, ô và chuyển động ghe. Thiết bị thiếu WebGL dùng ký hiệu thay mô hình. Không cần dịch vụ đồ họa trên VPS.
+Từ giai đoạn 6, chạm ô tròn hoặc nền đất nối với ô để xem cùng một lô. Viền màu cho biết đất đã có chủ. Nhà của người chơi xuất hiện từ cấp 1. Nhà dân, chợ và hải đăng có sẵn ngoài các lô xây. Khi nhiều người cùng ô, chạm dấu +N trên quân để xem danh sách.
+
+Tệp geography.js lưu địa hình, tuyến đường, vị trí nền và tính các nhịp cầu từ giao điểm đường với sông. Các mô hình trong models.js được Three.js dựng một lần theo góc nhìn cố định. terrain.js giữ bộ hình dùng chung, delta.js ghép cảnh vào canvas, Board.jsx quản lý camera, quân, ô và chuyển động ghe. Thiết bị thiếu WebGL dùng ký hiệu thay mô hình. Không cần dịch vụ đồ họa trên VPS.
 
 ## VPS PageViet đang sử dụng
 
@@ -59,14 +61,14 @@ Cron chạy `backup.sh` lúc 03:15 giờ Việt Nam, giữ 7 ngày sao lưu gầ
 ```powershell
 npm.cmd test
 npm.cmd run build -- --base /nam-luyen-family-game/ --outDir deploy/app/dist
-Copy-Item server.js,control.js,game.js,package.json,smoke.js deploy/app/
+Copy-Item server.js,control.js,game.js,geography.js,outline.json,package.json,smoke.js deploy/app/
 node admin-smoke.js
 Push-Location deploy/app
 $env:FAMILY_BASE='/nam-luyen-family-game'
 node smoke.js
 Remove-Item Env:FAMILY_BASE
 Pop-Location
-tar.exe -C deploy -czf release.tar.gz Dockerfile docker-compose.yml .dockerignore deploy.sh backup.sh game.nginx app/server.js app/control.js app/package.json app/game.js app/dist
+tar.exe -C deploy -czf release.tar.gz Dockerfile docker-compose.yml .dockerignore deploy.sh backup.sh game.nginx app/server.js app/control.js app/package.json app/game.js app/geography.js app/outline.json app/dist
 ```
 
 Chuyển gói vào đúng thư mục game, chạy `./backup.sh`, giải nén, đảm bảo app và dist cho phép UID 1000 đọc rồi chạy `sh deploy.sh`. Nếu Compose v1 gặp lỗi khi tạo lại container, dừng và gỡ riêng container game trước khi chạy lại. Giữ nguyên data, backups và .env. Không chạy Compose từ thư mục cha.

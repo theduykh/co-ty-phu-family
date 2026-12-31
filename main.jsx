@@ -25,7 +25,7 @@ import {
   PROJECT_TEMPLATES,
 } from "./game.js";
 import Admin from "./Admin.jsx";
-import Board from "./Board.jsx";
+import Board, { DICE_MS, travel } from "./Board.jsx";
 import { Avatar, LookModal } from "./avatars.jsx";
 import { loadCharacters, looksSignature } from "./terrain.js";
 import {
@@ -532,6 +532,7 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
     [busy, lock] = useState(false),
     [now, time] = useState(Date.now()),
     [step, walk] = useState(p.pos),
+    [walking, setWalking] = useState(false),
     [showReport, setShowReport] = useState(false),
     [checkedReturn, setCheckedReturn] = useState(false),
     [cfgDraft, setCfgDraft] = useState(() => p.autoCfg ?? defaultAutoCfg()),
@@ -677,29 +678,19 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
     }
   }, [p.away, offset, checkedReturn]);
   useEffect(() => {
-    const n = (p.pos - step + 96) % 96;
-    if (!n) return;
-    if (
-      n > 12 ||
-      document.hidden ||
-      matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      walk(p.pos);
-      return;
-    }
-    let i = 0;
-    const t = setInterval(() => {
-      playStep(i);
-      walk((step + ++i) % 96);
-      if (i === n) clearInterval(t);
-    }, 70);
-    return () => clearInterval(t);
-  }, [p.rolls]);
+    return travel(step, p.pos, (next, index) => {
+      if (index !== undefined) {
+        setWalking(true);
+        playStep(index);
+      }
+      walk(next);
+    }, () => setWalking(false));
+  }, [p.rolls, p.pos]);
   const i = selected ?? p.pos,
     t = tiles[i],
     d = s.lots[i],
     left = Math.max(0, Math.ceil((s.end - (s.paused || now + offset)) / 1000)),
-    disabled = !!s.paused || !left || !live || busy || step !== p.pos;
+    disabled = !!s.paused || !left || !live || busy || walking || step !== p.pos;
   async function run(a) {
     lock(true);
     warn("");
@@ -713,8 +704,8 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
     } catch (e) {
       warn(e.message);
     } finally {
-      if (a.kind === "roll") setTimeout(() => setRollingNow(false), 440);
-      setTimeout(() => lock(false), a.kind === "roll" ? 860 : 170);
+      if (a.kind === "roll") setTimeout(() => setRollingNow(false), DICE_MS);
+      setTimeout(() => lock(false), a.kind === "roll" ? DICE_MS : 170);
     }
   }
   const ranked = [...s.players].sort((a, b) => total(s, b.id) - total(s, a.id));
@@ -876,6 +867,7 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
                 id,
                 pick,
                 step,
+                walking,
                 selected,
                 profiles,
                 online,

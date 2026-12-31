@@ -7,12 +7,59 @@ import React, {
   memo,
 } from "react";
 import { tiles, colors, houseTier } from "./game.js";
-import { paint, rivers, PROJECT_SITES } from "./delta.js";
+import { paint } from "./delta.js";
+import {
+  WIDTH,
+  HEIGHT,
+  rivers,
+  channels,
+  point,
+  landmarks,
+  plots,
+  bridges,
+  PROJECT_SITES,
+} from "./geography.js";
+const boatClip =
+  "M0 0h" +
+  WIDTH +
+  "v" +
+  HEIGHT +
+  "H0Z " +
+  bridges.map((b) => "M" + b.corners.join("L") + "Z").join(" ");
+const sparks = channels.flatMap(({ points }) =>
+  [0.22, 0.54, 0.81].map((f) => points[Math.floor(f * points.length)]),
+);
 import { loadModels, loadCharacters, looksSignature } from "./terrain.js";
 import { ChibiSvg } from "./avatars.jsx";
 
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const home = 2.45;
+export const DICE_MS = 440;
+const STEP_MS = 350;
+const skipMotion = () =>
+  document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// A step starts the CSS transition. Keep the last step active until it lands.
+export function travel(from, to, onStep, onFinish) {
+  const count = (to - from + tiles.length) % tiles.length;
+  if (!count || count > 12 || skipMotion()) {
+    onStep(to);
+    onFinish();
+    return;
+  }
+  let moved = 0;
+  function advance() {
+    if (moved === count) return onFinish();
+    if (skipMotion()) {
+      onStep(to);
+      return onFinish();
+    }
+    onStep((from + ++moved) % tiles.length, moved - 1);
+    timer = setTimeout(advance, STEP_MS);
+  }
+  let timer = setTimeout(advance, DICE_MS);
+  return () => clearTimeout(timer);
+}
 const moneyShort = (n) =>
   Math.abs(n) >= 1000000
     ? (n / 1000000).toFixed(1).replace(".0", "") + "M"
@@ -82,38 +129,7 @@ const WaterAndSkyLife = memo(function WaterAndSkyLife({ night }) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   return (
     <g className="ambientWorld" aria-hidden="true">
-      {/* Coastal East Sea surf foam waves */}
-      {[
-        "M638 242 Q658 278 646 322",
-        "M586 334 Q560 356 530 374",
-        "M552 392 Q536 420 492 426",
-        "M516 476 Q538 520 502 562",
-        "M430 518 Q462 552 486 566",
-      ].map((d, idx) => (
-        <path
-          key={idx}
-          d={d}
-          className="seaSurf"
-          style={{ animationDelay: idx * -1.1 + "s" }}
-          fill="none"
-          stroke="#ffffffcc"
-          strokeWidth="2.4"
-          strokeLinecap="round"
-          strokeDasharray="7 6"
-        />
-      ))}
-
-      {/* River sunlit sparkles */}
-      {[
-        [155, 124],
-        [248, 198],
-        [334, 152],
-        [415, 282],
-        [482, 186],
-        [554, 232],
-        [308, 344],
-        [454, 355],
-      ].map(([sx, sy], idx) => (
+      {sparks.map(([sx, sy], idx) => (
         <ellipse
           key={idx}
           cx={sx}
@@ -126,36 +142,26 @@ const WaterAndSkyLife = memo(function WaterAndSkyLife({ night }) {
         />
       ))}
 
-      {/* Lighthouse beacons along Bình Đại - Ba Tri - Thạnh Phú coast */}
-      {[
-        [650, 288],
-        [542, 397],
-        [507, 538],
-      ].map(([lx, ly], idx) => (
-        <g key={idx} transform={`translate(${lx} ${ly})`}>
-          <circle
-            r={night ? "8" : "4"}
-            fill={night ? "#ffe16955" : "#ffe16928"}
-            className="beaconGlow"
-          />
-          {night && (
-            <path
-              d="M0 0 L26 -9 L26 9 Z"
-              fill="#ffe98530"
-              className="beaconBeam"
-              style={{ animationDelay: idx * -1.6 + "s" }}
-            />
-          )}
-        </g>
-      ))}
-
+      {night &&
+        landmarks
+          .filter((p) => p[2] === "lighthouse")
+          .map(([x, y]) => (
+            <g key={x} transform={`translate(${x} ${y - 16})`}>
+              <circle r="6" fill="#fff4a678" className="beaconGlow" />
+              <path
+                d="M0 0 L26 -9 L26 9 Z"
+                fill="#ffe98530"
+                className="beaconBeam"
+              />
+            </g>
+          ))}
       {/* Soft drifting cloud shadows & white Mekong egrets */}
       {!reduced && (
         <>
           {[
-            [80, 175, 46, 17, "54s", "0s"],
-            [280, 310, 56, 20, "68s", "-22s"],
-            [420, 145, 42, 15, "60s", "-37s"],
+            [570, 295, 46, 17, "54s", "0s"],
+            [1260, 810, 56, 20, "68s", "-22s"],
+            [1740, 495, 42, 15, "60s", "-37s"],
           ].map(([cx, cy, rx, ry, dur, begin], idx) => (
             <ellipse
               key={idx}
@@ -180,8 +186,8 @@ const WaterAndSkyLife = memo(function WaterAndSkyLife({ night }) {
             <animateTransform
               attributeName="transform"
               type="translate"
-              from="60 440"
-              to="610 150"
+              from="260 1090"
+              to="1950 280"
               dur="44s"
               repeatCount="indefinite"
             />
@@ -254,8 +260,16 @@ const Markers = memo(function Markers({ s, wide, night }) {
 
 const AMBIENT_LINES = {
   sea: ["🌊 Gió biển mát ghê!", "🦀 Ghé biển hóng gió!", "⛵ Sóng vỗ rì rào~"],
-  garden: ["🥥 Dừa ngọt mát lành!", "🌺 Hương hoa thơm quá!", "🍃 Mát rượi bóng dừa~"],
-  market: ["🛍️ Chợ quê nhộn nhịp!", "🍬 Mua kẹo dừa thôi!", "🏮 Phố chợ đông vui!"],
+  garden: [
+    "🥥 Dừa ngọt mát lành!",
+    "🌺 Hương hoa thơm quá!",
+    "🍃 Mát rượi bóng dừa~",
+  ],
+  market: [
+    "🛍️ Chợ quê nhộn nhịp!",
+    "🍬 Mua kẹo dừa thôi!",
+    "🏮 Phố chợ đông vui!",
+  ],
   auto: ["🤖 Đang dạo Xứ Dừa~", "🧭 Đi tuần gom đất!", "🛵 Vi vu khắp tỉnh~"],
   home: ["🏡 Đất nhà mình đây!", "✨ Chăm chút cơ ngơi!"],
 };
@@ -266,15 +280,23 @@ function pickAmbientLine(player, tile, lot) {
   }
   const place = tile?.place || "";
   if (place.includes("Biển") || place.includes("Cồn")) {
-    return AMBIENT_LINES.sea[(player.id + player.rolls) % AMBIENT_LINES.sea.length];
+    return AMBIENT_LINES.sea[
+      (player.id + player.rolls) % AMBIENT_LINES.sea.length
+    ];
   }
   if (place.includes("Vườn") || place.includes("Cái Mơn")) {
-    return AMBIENT_LINES.garden[(player.id + player.rolls) % AMBIENT_LINES.garden.length];
+    return AMBIENT_LINES.garden[
+      (player.id + player.rolls) % AMBIENT_LINES.garden.length
+    ];
   }
   if (place.includes("Chợ")) {
-    return AMBIENT_LINES.market[(player.id + player.rolls) % AMBIENT_LINES.market.length];
+    return AMBIENT_LINES.market[
+      (player.id + player.rolls) % AMBIENT_LINES.market.length
+    ];
   }
-  return AMBIENT_LINES.auto[(player.id + player.rolls) % AMBIENT_LINES.auto.length];
+  return AMBIENT_LINES.auto[
+    (player.id + player.rolls) % AMBIENT_LINES.auto.length
+  ];
 }
 
 function Board({
@@ -282,6 +304,7 @@ function Board({
   id,
   pick,
   step,
+  walking,
   selected,
   profiles,
   online = [],
@@ -314,7 +337,9 @@ function Board({
   peerPosRef.current = peerPos;
 
   const { w, h } = size;
-  const overview = Math.min(w / 825, h / 575);
+  const [crowd, setCrowd] = useState(null);
+  const overview = Math.min(w / WIDTH, h / HEIGHT);
+  const center = { x: WIDTH / 2, y: HEIGHT / 2 };
   const wide = view.z < 1;
   const activeMood = activeMoodProp || vnAutoMood();
   const isNight = activeMood === "night";
@@ -333,7 +358,7 @@ function Board({
     return () => ro.disconnect();
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     focus(target, wide ? home : view.z);
   }, [target]);
 
@@ -392,7 +417,10 @@ function Board({
     const tile = tiles[tileIdx];
     if (!tile) return;
     const bid = Date.now() + "-" + Math.random();
-    setBursts((prev) => [...prev.slice(-10), { bid, x: tile.x, y: tile.y, kind, label }]);
+    setBursts((prev) => [
+      ...prev.slice(-10),
+      { bid, x: tile.x, y: tile.y, kind, label },
+    ]);
     setTimeout(() => {
       setBursts((prev) => prev.filter((b) => b.bid !== bid));
     }, ttl);
@@ -403,7 +431,15 @@ function Board({
     const flId = Date.now() + "-" + Math.random();
     setFlights((prev) => [
       ...prev.slice(-8),
-      { flId, fx: fromXY[0], fy: fromXY[1], tx: toXY[0], ty: toXY[1], icon, label },
+      {
+        flId,
+        fx: fromXY[0],
+        fy: fromXY[1],
+        tx: toXY[0],
+        ty: toXY[1],
+        icon,
+        label,
+      },
     ]);
     setTimeout(() => {
       setFlights((prev) => prev.filter((f) => f.flId !== flId));
@@ -412,37 +448,31 @@ function Board({
 
   // Animate step-by-step road movement for all 12 other family members (online OR auto!)
   useEffect(() => {
-    const reduced =
-      document.hidden ||
-      matchMedia("(prefers-reduced-motion: reduce)").matches;
     s.players.forEach((pl) => {
       if (pl.id === id) return;
+      const pending = peerTimersRef.current[pl.id];
+      if (pending?.to === pl.pos) return;
+      pending?.cancel();
+      delete peerTimersRef.current[pl.id];
       const cur = peerPosRef.current[pl.id] ?? pl.pos;
-      if (cur === pl.pos) return;
-      const diff = (pl.pos - cur + 96) % 96;
-      if (reduced || diff === 0 || diff > 14) {
-        clearInterval(peerTimersRef.current[pl.id]);
-        setPeerPos((prev) => {
-          const next = [...prev];
-          next[pl.id] = pl.pos;
-          return next;
-        });
-        setPeerWalking((prev) => ({ ...prev, [pl.id]: false }));
+      if (cur === pl.pos) {
+        if (pending) setPeerWalking((prev) => ({ ...prev, [pl.id]: false }));
         return;
       }
-      clearInterval(peerTimersRef.current[pl.id]);
-      let walked = 0;
-      setPeerWalking((prev) => ({ ...prev, [pl.id]: true }));
-      peerTimersRef.current[pl.id] = setInterval(() => {
-        walked++;
-        const nextTile = (cur + walked) % 96;
-        setPeerPos((prev) => {
-          const next = [...prev];
-          next[pl.id] = nextTile;
-          return next;
-        });
-        if (walked >= diff) {
-          clearInterval(peerTimersRef.current[pl.id]);
+      const cancel = travel(
+        cur,
+        pl.pos,
+        (nextTile, index) => {
+          if (index === 0)
+            setPeerWalking((prev) => ({ ...prev, [pl.id]: true }));
+          setPeerPos((prev) => {
+            const next = [...prev];
+            next[pl.id] = nextTile;
+            return next;
+          });
+        },
+        () => {
+          delete peerTimersRef.current[pl.id];
           setPeerWalking((prev) => ({ ...prev, [pl.id]: false }));
           // Friendly wave if landing on a tile occupied by another family member!
           const mate = s.players.find(
@@ -451,14 +481,16 @@ function Board({
           if (mate) {
             pushBubble(mate.id, "👋 Chào " + pl.name + "!", "warm", 2600);
           }
-        }
-      }, 72);
+        },
+      );
+      if (cancel) peerTimersRef.current[pl.id] = { to: pl.pos, cancel };
     });
   }, [s.players.map((pl) => pl.pos).join(",")]);
 
   useEffect(() => {
     return () => {
-      Object.values(peerTimersRef.current).forEach(clearInterval);
+      Object.values(peerTimersRef.current).forEach((t) => t.cancel());
+      peerTimersRef.current = {};
     };
   }, []);
 
@@ -509,12 +541,27 @@ function Board({
           outcome = ` · 💰 +${moneyShort(m.salary)}`;
           tone = "good";
         }
-        pushBubble(item.id, prefix + diceTxt + outcome, tone, 4100);
+        const travelMs = skipMotion()
+          ? 0
+          : DICE_MS + Math.min(12, m.steps || 4) * STEP_MS;
+        pushBubble(
+          item.id,
+          prefix + diceTxt + outcome,
+          tone,
+          Math.max(4100, travelMs + 900),
+        );
         const destIdx = Number.isInteger(m.to) ? m.to : item.pos;
-        const travelMs = Math.min(12, m.steps || 4) * 72;
         setTimeout(() => {
-          pushBurst(destIdx, "ripple", m.delta ? (m.delta > 0 ? "+" : "") + moneyShort(m.delta) : "");
-          if (m.rent > 0 && Number.isInteger(m.ownerId) && s.players[m.ownerId]) {
+          pushBurst(
+            destIdx,
+            "ripple",
+            m.delta ? (m.delta > 0 ? "+" : "") + moneyShort(m.delta) : "",
+          );
+          if (
+            m.rent > 0 &&
+            Number.isInteger(m.ownerId) &&
+            s.players[m.ownerId]
+          ) {
             const fromT = tiles[destIdx];
             const ownerT = tiles[s.players[m.ownerId].pos];
             pushFlight(
@@ -523,12 +570,19 @@ function Board({
               "🪙",
               "+" + moneyShort(m.rent),
             );
-            pushBubble(m.ownerId, `💰 +${moneyShort(m.rent)} tiền thuê!`, "good", 3400);
+            pushBubble(
+              m.ownerId,
+              `💰 +${moneyShort(m.rent)} tiền thuê!`,
+              "good",
+              3400,
+            );
           }
         }, travelMs);
       } else if (item.kind === "invest") {
         const lotIdx = Number.isInteger(m.lotIdx) ? m.lotIdx : item.pos;
-        const milestone = m.level >= 10 && (m.level % 25 === 0 || m.level === 10 || m.level === 100);
+        const milestone =
+          m.level >= 10 &&
+          (m.level % 25 === 0 || m.level === 10 || m.level === 100);
         pushBubble(
           item.id,
           m.bought
@@ -546,7 +600,12 @@ function Board({
       } else if (item.kind === "gift") {
         const fromT = tiles[actor.pos];
         const targetPl = Number.isInteger(m.toId) ? s.players[m.toId] : null;
-        pushBubble(item.id, `🎁 Tặng ${moneyShort(m.amount || 0)} xu!`, "good", 3800);
+        pushBubble(
+          item.id,
+          `🎁 Tặng ${moneyShort(m.amount || 0)} xu!`,
+          "good",
+          3800,
+        );
         if (targetPl) {
           const toT = tiles[targetPl.pos];
           pushFlight(
@@ -555,7 +614,12 @@ function Board({
             "🎁",
             "+" + moneyShort(m.amount || 0),
           );
-          pushBubble(targetPl.id, `💝 Nhận quà từ ${actor.name}!`, "good", 4000);
+          pushBubble(
+            targetPl.id,
+            `💝 Nhận quà từ ${actor.name}!`,
+            "good",
+            4000,
+          );
         }
       } else if (item.kind === "market") {
         const lotIdx = Number.isInteger(m.lotIdx) ? m.lotIdx : item.pos;
@@ -595,7 +659,12 @@ function Board({
         pushBubble(item.id, `${m.icon || "🎒"} Dùng vật phẩm!`, "good", 3200);
         pushBurst(actor.pos, "ripple", m.icon || "✨");
       } else if (item.kind === "quest") {
-        pushBubble(item.id, `✨ +${moneyShort(m.reward || 0)} thưởng NV!`, "good", 3400);
+        pushBubble(
+          item.id,
+          `✨ +${moneyShort(m.reward || 0)} thưởng NV!`,
+          "good",
+          3400,
+        );
       }
     });
   }, [topFid]);
@@ -611,7 +680,10 @@ function Board({
       if (!member) return;
       setBubbles((prev) => {
         if (prev[member.id]) return prev;
-        const tIdx = member.id === id ? step : peerPosRef.current[member.id] ?? member.pos;
+        const tIdx =
+          member.id === id
+            ? step
+            : (peerPosRef.current[member.id] ?? member.pos);
         const text = pickAmbientLine(member, tiles[tIdx], s.lots[tIdx]);
         const key = "amb-" + Date.now();
         setTimeout(() => {
@@ -638,6 +710,7 @@ function Board({
     };
   }
   function down(e) {
+    setCrowd(null);
     points.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     area.current.setPointerCapture(e.pointerId);
     start.current = { ...contact(), view, moved: points.current.size > 1 };
@@ -652,8 +725,8 @@ function Board({
     a.moved = true;
     const z = clamp(a.len ? (v.z * b.len) / a.len : v.z, overview, 4);
     set({
-      x: clamp(v.x + a.x / v.z - b.x / z, -40, 677),
-      y: clamp(v.y + a.y / v.z - b.y / z, 90, 570),
+      x: clamp(v.x + a.x / v.z - b.x / z, 0, WIDTH),
+      y: clamp(v.y + a.y / v.z - b.y / z, 0, HEIGHT),
       z,
     });
   }
@@ -661,42 +734,21 @@ function Board({
   const actorPositions = (() => {
     const byTile = new Map();
     for (const a of s.players) {
-      const tIdx = a.id === id ? step : peerPos[a.id] ?? a.pos;
+      const tIdx = a.id === id ? step : (peerPos[a.id] ?? a.pos);
       const list = byTile.get(tIdx) ?? [];
       list.push(a);
       byTile.set(tIdx, list);
     }
-    return s.players
-      .map((a) => {
-        const tIdx = a.id === id ? step : peerPos[a.id] ?? a.pos;
-        const tile = tiles[tIdx] || tiles[0];
-        const peers = byTile.get(tIdx) ?? [a];
-        const idx = peers.indexOf(a);
-        let ox = 0,
-          oy = 0;
-        if (peers.length === 1) {
-          ox = a.id === id ? 0 : 4.2;
-          oy = a.id === id ? -2.2 : -4.8;
-        } else {
-          const arcSpan = Math.min(Math.PI * 1.35, (peers.length - 1) * 0.62);
-          const angle =
-            -Math.PI / 2 -
-            arcSpan / 2 +
-            (peers.length > 1 ? (idx / (peers.length - 1)) * arcSpan : 0);
-          const spread = wide ? 11.5 : 8.8 + Math.min(4, peers.length * 0.7);
-          ox = Math.cos(angle) * spread;
-          oy = Math.sin(angle) * (spread * 0.68) - (wide ? 0 : 2.5);
-        }
-        return {
-          a,
-          tIdx,
-          peersCount: peers.length,
-          x: tile.x + ox,
-          y: tile.y + oy,
-          sortY: tile.y + oy + (a.id === id ? 0.35 : 0),
-        };
+    return [...byTile]
+      .map(([tIdx, peers]) => {
+        const a =
+          peers.find((p) => p.id === id) ??
+          peers.find((p) => peerWalking[p.id] || bubbles[p.id]) ??
+          peers[0];
+        const tile = tiles[tIdx];
+        return { a, tIdx, peers, x: tile.x, y: tile.y - (wide ? 0 : 6) };
       })
-      .sort((u, v) => u.sortY - v.sortY);
+      .sort((u, v) => u.y - v.y);
   })();
 
   function up(e) {
@@ -712,13 +764,27 @@ function Board({
             ? Math.hypot(x - ax, y - ay) <= 15
             : Math.abs(x - ax) <= 10 && y <= ay + 2 && y >= ay - 34,
         );
-      const dist = (t) => Math.hypot(x - t.x, y - t.y);
+      const dist = (t) => {
+        const d = Math.hypot(x - t.x, y - t.y);
+        const site = plots[t.i];
+        if (!site) return d;
+        const [px, py] = site;
+        const built = s.lots[t.i]?.level > 0;
+        return Math.min(
+          d,
+          Math.hypot(
+            Math.max(0, Math.abs(x - px) - 12),
+            Math.max(0, y - py - 8, py - y - (built ? 25 : 8)),
+          ),
+        );
+      };
       const tile = tiles.reduce((a, t) => (dist(a) < dist(t) ? a : t));
       const nearTile = dist(tile) * view.z <= Math.max(22, view.z * 7);
       if (nearTile) {
         pick(tile.i === step ? null : tile.i);
         focus(tile, wide ? home : view.z);
-        if (hitActor && hitActor.tIdx === tile.i) onInspectMember?.(hitActor.a.id);
+        if (hitActor && hitActor.tIdx === tile.i)
+          onInspectMember?.(hitActor.a.id);
         else onInspectMember?.(null);
       } else if (hitActor) {
         const actorTile = tiles[hitActor.tIdx];
@@ -727,7 +793,7 @@ function Board({
         onInspectMember?.(hitActor.a.id);
       } else if (wide) {
         onInspectMember?.(null);
-        focus({ x: clamp(x, -40, 677), y: clamp(y, 90, 570) });
+        focus({ x: clamp(x, 0, WIDTH), y: clamp(y, 0, HEIGHT) });
       } else {
         onInspectMember?.(null);
       }
@@ -737,14 +803,14 @@ function Board({
       start.current = { ...contact(), view, moved: true };
   }
 
-  const all = () => focus({ x: 310, y: 330 }, overview);
+  const all = () => focus(center, overview);
   function back() {
     pick(null);
     onInspectMember?.(null);
     focus(p);
   }
 
-  const tx = w / 2 - (view.x + 100) * view.z,
+  const tx = w / 2 - view.x * view.z,
     ty = h / 2 - view.y * view.z;
   const doneProjects = new Set((s.project?.completed || []).map((c) => c.id));
 
@@ -761,23 +827,23 @@ function Board({
       <div
         className="world"
         style={{
+          width: WIDTH,
+          height: HEIGHT,
+          "--step-time": STEP_MS + "ms",
           transform:
             "translate3d(" + tx + "px," + ty + "px,0) scale(" + view.z + ")",
           transition: points.current.size
             ? "none"
-            : step !== s.players[id].pos
-              ? "transform 70ms linear"
+            : walking
+              ? "transform var(--step-time) linear"
               : "transform 180ms ease-out",
         }}
       >
         <canvas ref={canvas} />
-        <svg viewBox="-100 0 840 630">
+        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`}>
           <defs>
             <clipPath id="boat-track">
-              <path
-                clipRule="evenodd"
-                d="M-100 0h840v630h-840z M280 184l49 -22 4 9 -49 22z M364 263l33 -28 6 8 -33 28z M498 176l9 4 -14 33 -9 -4z"
-              />
+              <path clipRule="evenodd" d={boatClip} />
             </clipPath>
             {s.players.map((a) => (
               <clipPath key={a.id} id={"av-clip-" + a.id}>
@@ -788,10 +854,7 @@ function Board({
 
           {/* Animated river boats & water/sky ambiance */}
           <g clipPath="url(#boat-track)">
-            <Boats
-              boats={assets?.boats}
-              fallbackSvg={!assets?.sprite}
-            />
+            <Boats boats={assets?.boats} fallbackSvg={!assets?.sprite} />
           </g>
           <WaterAndSkyLife night={isNight} />
 
@@ -803,9 +866,13 @@ function Board({
               if (!isDone && !isCur) return null;
               const pct = isDone
                 ? "★"
-                : Math.floor((s.project.current / s.project.target) * 100) + "%";
+                : Math.floor((s.project.current / s.project.target) * 100) +
+                  "%";
               return (
-                <g key={pid} transform={`translate(${px} ${py - (isDone ? 22 : 8)})`}>
+                <g
+                  key={pid}
+                  transform={`translate(${px} ${py - (isDone ? 22 : 8)})`}
+                >
                   <rect
                     x="-19"
                     y="-4.5"
@@ -846,7 +913,12 @@ function Board({
                 className="burstRing"
               />
               {b.kind !== "ripple" && (
-                <text y="-10" textAnchor="middle" fontSize="8" className="burstIcon">
+                <text
+                  y="-10"
+                  textAnchor="middle"
+                  fontSize="8"
+                  className="burstIcon"
+                >
                   {b.kind === "celebrate" ? "🎉" : "🔨"}
                 </text>
               )}
@@ -870,11 +942,11 @@ function Board({
 
           {wide &&
             [
-              [166, 65, "Châu Thành"],
-              [540, 126, "Bình Đại"],
-              [307, 272, "Bến Tre"],
-              [574, 417, "Ba Tri"],
-              [350, 493, "Thạnh Phú"],
+              [...point(166, 65), "Châu Thành"],
+              [...point(540, 126), "Bình Đại"],
+              [...point(307, 272), "Bến Tre"],
+              [...point(574, 417), "Ba Tri"],
+              [...point(350, 493), "Thạnh Phú"],
             ].map(([x, y, label]) => (
               <text
                 key={label}
@@ -904,10 +976,9 @@ function Board({
           )}
 
           {/* All 13 Family Members rendered in depth-sorted 3D Chibi models */}
-          {actorPositions.map(({ a, x, y }) => {
+          {actorPositions.map(({ a, x, y, peers, tIdx }) => {
             const isMe = a.id === id;
-            const isWalking =
-              (isMe && step !== s.players[id].pos) || !!peerWalking[a.id];
+            const isWalking = (isMe && walking) || !!peerWalking[a.id];
             const isLive = onlineSet.has(a.id) || isMe;
             const photo = profiles?.[a.id]?.photo;
             const pawnImg = isWalking
@@ -920,7 +991,7 @@ function Board({
             const bubble = bubbles[a.id];
 
             if (wide) {
-              const r = isMe ? 15 : 12.5;
+              const r = isMe ? 19 : 15;
               return (
                 <g key={a.id} transform={`translate(${x} ${y})`}>
                   {isMe && (
@@ -1069,13 +1140,7 @@ function Board({
                       cx={-tagW / 2 + 3.8}
                       cy="-0.5"
                       r="1.8"
-                      fill={
-                        isLive
-                          ? "#18c96e"
-                          : a.auto
-                            ? "#0ea5a0"
-                            : "#9aa8a4"
-                      }
+                      fill={isLive ? "#18c96e" : a.auto ? "#0ea5a0" : "#9aa8a4"}
                       stroke={isMe ? "#fff" : "none"}
                       strokeWidth="0.45"
                     />
@@ -1092,57 +1157,95 @@ function Board({
                   </text>
                 </g>
 
-                {/* Live speech / action bubble above nameplate */}
-                {bubble && (() => {
-                  const bw = Math.min(76, Math.max(28, bubble.text.length * 2.55 + 8));
-                  const bgFill =
-                    bubble.tone === "good"
-                      ? "#ecfdf5f7"
-                      : bubble.tone === "warn"
-                        ? "#fff7edf7"
-                        : bubble.tone === "ambient"
-                          ? "#fffef8eb"
-                          : "#fffffffa";
-                  const borderCol =
-                    bubble.tone === "good"
-                      ? "#10b981"
-                      : bubble.tone === "warn"
-                        ? "#f97316"
-                        : colors[a.id];
-                  return (
-                    <g
-                      key={bubble.key}
-                      transform={`translate(0 ${tagY - 12.2})`}
-                      className="actorBubble"
+                {peers.length > 1 && (
+                  <g
+                    transform="translate(13 -12)"
+                    pointerEvents="all"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Xem ${peers.length} người ở ô ${tIdx}`}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={() => setCrowd(tIdx)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setCrowd(tIdx);
+                      }
+                    }}
+                  >
+                    <circle r="9" fill="transparent" />
+                    <circle
+                      r="6.5"
+                      fill="#114e49"
+                      stroke="white"
+                      strokeWidth=".9"
+                    />
+                    <text
+                      fill="white"
+                      fontSize="5"
+                      fontWeight="850"
+                      y="1.7"
+                      textAnchor="middle"
                     >
-                      <rect
-                        x={-bw / 2}
-                        y="-5.8"
-                        width={bw}
-                        height="10.2"
-                        rx="5"
-                        fill={bgFill}
-                        stroke={borderCol}
-                        strokeWidth="0.8"
-                      />
-                      <polygon
-                        points="-2.2,4.3 2.2,4.3 0,6.8"
-                        fill={bgFill}
-                        stroke={borderCol}
-                        strokeWidth="0.6"
-                      />
-                      <text
-                        y="0.8"
-                        textAnchor="middle"
-                        fontSize="3.75"
-                        fontWeight="800"
-                        fill="#0f3b35"
+                      +{peers.length - 1}
+                    </text>
+                  </g>
+                )}
+                {/* Live speech / action bubble above nameplate */}
+                {bubble &&
+                  (() => {
+                    const bw = Math.min(
+                      76,
+                      Math.max(28, bubble.text.length * 2.55 + 8),
+                    );
+                    const bgFill =
+                      bubble.tone === "good"
+                        ? "#ecfdf5f7"
+                        : bubble.tone === "warn"
+                          ? "#fff7edf7"
+                          : bubble.tone === "ambient"
+                            ? "#fffef8eb"
+                            : "#fffffffa";
+                    const borderCol =
+                      bubble.tone === "good"
+                        ? "#10b981"
+                        : bubble.tone === "warn"
+                          ? "#f97316"
+                          : colors[a.id];
+                    return (
+                      <g
+                        key={bubble.key}
+                        transform={`translate(0 ${tagY - 12.2})`}
+                        className="actorBubble"
                       >
-                        {bubble.text}
-                      </text>
-                    </g>
-                  );
-                })()}
+                        <rect
+                          x={-bw / 2}
+                          y="-5.8"
+                          width={bw}
+                          height="10.2"
+                          rx="5"
+                          fill={bgFill}
+                          stroke={borderCol}
+                          strokeWidth="0.8"
+                        />
+                        <polygon
+                          points="-2.2,4.3 2.2,4.3 0,6.8"
+                          fill={bgFill}
+                          stroke={borderCol}
+                          strokeWidth="0.6"
+                        />
+                        <text
+                          y="0.8"
+                          textAnchor="middle"
+                          fontSize="3.75"
+                          fontWeight="800"
+                          fill="#0f3b35"
+                        >
+                          {bubble.text}
+                        </text>
+                      </g>
+                    );
+                  })()}
               </g>
             );
           })}
@@ -1162,11 +1265,7 @@ function Board({
                   strokeDasharray="2.5 2.5"
                 />
                 <g>
-                  <animateMotion
-                    dur="1.05s"
-                    path={arcPath}
-                    fill="freeze"
-                  />
+                  <animateMotion dur="1.05s" path={arcPath} fill="freeze" />
                   <text y="2" textAnchor="middle" fontSize="8.5">
                     {f.icon}
                   </text>
@@ -1192,10 +1291,10 @@ function Board({
           {/* Subtle Dusk / Night atmospheric tint overlay */}
           {(isDusk || isNight) && (
             <rect
-              x="-100"
+              x="0"
               y="0"
-              width="840"
-              height="630"
+              width={WIDTH}
+              height={HEIGHT}
               fill={isNight ? "#08293b26" : "#ff8c381a"}
               pointerEvents="none"
             />
@@ -1203,6 +1302,24 @@ function Board({
         </svg>
       </div>
 
+      {crowd !== null && (
+        <div className="mapCrowd" onPointerDown={(e) => e.stopPropagation()}>
+          <button onClick={() => setCrowd(null)}>Ô {crowd} · Đóng ×</button>
+          {actorPositions
+            .find((p) => p.tIdx === crowd)
+            ?.peers.map((p) => (
+              <button
+                key={p.id}
+                onClick={() => {
+                  setCrowd(null);
+                  onInspectMember?.(p.id);
+                }}
+              >
+                {p.name}
+              </button>
+            ))}
+        </div>
+      )}
       <div className="mapTools" onPointerDown={(e) => e.stopPropagation()}>
         <button aria-label="Toàn cảnh" onClick={all}>
           <svg

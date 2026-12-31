@@ -2,7 +2,7 @@
 
 **Cập nhật 31/12/2026 · Giai đoạn 5 (Tối ưu Game Hub & Mở rộng không gian bản đồ) đã triển khai lên VPS.** [Bàn chơi](https://pageviet.xyz/nam-luyen-family-game) · [Quản trị trên điện thoại](https://pageviet.xyz/nam-luyen-family-game/admin).
 
-**Việc tiếp theo** là theo dõi trải nghiệm Game Hub mới của 13 thành viên trên điện thoại thật và chuẩn bị giai đoạn gameplay nâng cao tiếp theo.
+**[Giai đoạn 6 · Mở rộng bản đồ](GIAI-DOAN-6.md)** đã hoàn thành phần mã và kiểm thử cục bộ. Tiếp theo là nghiệm thu trên điện thoại thật. VPS vẫn chạy giai đoạn 5.
 
 > Từ bản quản trị, chủ nhà mở mùa mới. Tạo mùa thử sẽ tạm dừng mùa chính và chuyển tất cả thành viên sang bàn thử.
 
@@ -32,6 +32,7 @@
 
 | Hạng mục | Kết quả gần nhất |
 | --- | --- |
+| Giai đoạn 6 | 13/13 kiểm thử đạt, build thành công, game PASS và ADMIN PASS. Giữ đường bao Bến Tre, 96 điểm dừng, 80 nền khô, 12 cầu. Độ phủ cả đường chơi và đường làng từ 92,1% đến 94,8% trên từng cù lao. |
 | Luật chơi & Hoạt cảnh, chạy lại ngày 31/12/2026 | `npm.cmd test` đạt **9/9**, gồm 13 thành viên, mô phỏng 72 giờ, 7 chiến lược ủy thác, báo cáo quay lại, nhiệm vụ, thể lực, thẻ sự kiện, vật phẩm, chợ đất, dự án chung, danh hiệu, 13 tạo hình nhân vật, đổi ngoại hình, 8 bậc nhà và metadata hoạt cảnh bản đồ |
 | Mô phỏng cân bằng (`node simulate.js`, 20 hạt giống) | Đất trống cuối mùa `0%`, cấp trung vị `7,63`, Gini `0,24`, thời gian âm tiền `0%`, tỷ lệ Auto cân bằng / Chủ động TB `90,6%` |
 | Giao diện & Quản trị, bản Giai đoạn 4 | `npm.cmd run build`, `node smoke.js` (`PASS`) trên 4 kích thước màn hình (320×568, 360×640, 390×844, 844×390) + chế độ thiếu WebGL, và `node admin-smoke.js` (`ADMIN PASS`) đều đạt |
@@ -43,6 +44,7 @@
 | --- | --- |
 | 4 · Cảm giác chơi & Thế giới sống động | **Đã triển khai lên VPS:** 13 nhân vật 3D Chibi & Avatar riêng, hiển thị 13 model trên map, diễn hoạt hành động trực tiếp & ủy thác, hiệu ứng mọi hoạt động + âm thanh Web Audio, 4 vùng sinh thái + 8 bậc nhà + dự án chung + Ngày/Hoàng hôn/Đêm. |
 | 5 · Tối ưu Game Hub & Không gian bản đồ | **Đã triển khai lên VPS:** Bỏ nền Top HUD (overlay trong suốt trên map + icon SVG màu cho tiền mặt/tài sản/hạng/thể lực), bỏ nền các nút điều khiển map, thu gọn Hub trên/dưới (+không gian bản đồ) và phân màu ngữ nghĩa cho từng thuộc tính ở Hub dưới. |
+| 6 · Mở rộng bản đồ Bến Tre | **Đã kiểm thử cục bộ.** Mở rộng đất liền, bố trí đường và 80 lô phủ gần hết ba cù lao, dựng cầu nơi đường vượt sông, tách chỗ đứng khỏi nền nhà, tăng cây và ruộng, giữ sẵn nhà dân và chợ ngoài 80 nền xây riêng. |
 
 ## Nhật ký
 

@@ -1,46 +1,42 @@
-import outline from "./outline.json";
-import { tiles, colors, houseTier } from "./game.js";
-
-export const rivers = [
-  ["M-15 65 Q125 116 219 133 T387 160 Q535 177 590 258 T730 385", 19],
-  [
-    "M-95 110 Q98 110 187 182 Q223 202 282 207 T396 268 Q439 330 475 365 T640 508",
-    29,
-  ],
-  ["M68 122 Q87 153 158 173 T238 290 Q268 338 322 352 T484 508 L595 611", 10],
-  ["M276 205 Q284 250 322 276 T390 398 Q446 423 502 409", 8],
-  ["M408 170 Q443 221 516 251 T626 392", 8],
-  ["M290 144 Q317 190 292 209", 9],
-];
-
-// Coordinates on the map where completed Cooperative Family Projects appear.
-export const PROJECT_SITES = {
-  bridge: [248, 198, "Cầu Xứ Dừa"],
-  park: [338, 226, "Công viên"],
-  market: [286, 152, "Chợ Đêm"],
-};
-
+import { colors, houseTier } from "./game.js";
+import {
+  WIDTH,
+  HEIGHT,
+  RESOLUTION,
+  coastPoints,
+  ponds,
+  racks,
+  lanes,
+  landmarks,
+  mainBridge,
+  stops,
+  plots,
+  bridges,
+  PROJECT_SITES,
+  rivers,
+  nearRoad,
+} from "./geography.js";
 const line = (points) =>
   new Path2D("M" + points.map((p) => p.join(",")).join("L") + "Z");
-const coast = line(outline[0]),
-  route = line(tiles.map((t) => [t.x, t.y]));
+const coast = line(coastPoints),
+  route = line(stops);
 const channels = rivers.map(([d, w]) => [new Path2D(d), w]);
 const land = new Path2D(coast);
 const world = () => {
   const c = document.createElement("canvas");
-  c.width = 2520;
-  c.height = 1890;
+  c.width = WIDTH * RESOLUTION;
+  c.height = HEIGHT * RESOLUTION;
   return c;
 };
 
 // Classify Bến Tre coordinates into 4 ecological biomes.
 function biomeAt(x, y) {
   // Eastern coastal belt (Bình Đại, Ba Tri, Thạnh Phú coast)
-  if (x > 545 || (x > 475 && y > 390) || (x > 445 && y > 505)) return "coast";
+  if (x > 1740 || (x > 1520 && y > 1050)) return "coast";
   // Cái Mơn - Mỏ Cày flower & fruit orchard belt (west-southwest Cù lao Minh)
-  if (x < 310 && y > 215) return "orchard";
+  if (x < 1100 && y > 465) return "orchard";
   // Giồng Trôm - Ba Tri rice paddies & traditional craft villages
-  if (x >= 310 && y >= 205) return "paddy";
+  if (x >= 1100 && y >= 435) return "paddy";
   // Châu Thành - TP. Bến Tre coconut heartland & market town
   return "coconut";
 }
@@ -81,21 +77,31 @@ export function landscape(sprite) {
       })
     );
   }
-  function nearRoad(x, y, w = 22) {
-    c.lineWidth = w;
-    return c.isPointInStroke(route, x, y);
-  }
-
   // Generate biome-aware vegetation & cultural props in unscaled coordinates.
   const props = [];
-  const projectZones = Object.values(PROJECT_SITES);
+  const projectZones = [
+    ...Object.values(PROJECT_SITES),
+    ...plots.filter(Boolean),
+    ...landmarks,
+    ...ponds,
+    ...racks,
+  ];
   const nearProject = (x, y) =>
-    projectZones.some(([px, py]) => Math.hypot(x - px, y - py) < 22);
+    projectZones.some(
+      ([px, py]) => Math.abs(x - px) < 22 && Math.abs(y - py) < 26,
+    );
 
-  for (let i = 0; i < 2350; i++) {
-    const x = rand() * 760 - 65,
-      y = rand() * 510 + 75;
-    if (water(x, y, 4.5) || nearRoad(x, y, 25) || nearProject(x, y)) continue;
+  for (let i = 0; i < 15000; i++) {
+    const x = rand() * WIDTH,
+      y = rand() * HEIGHT;
+    if (
+      water(x, y, 13) ||
+      water(x, y - 16, 8) ||
+      nearRoad(x, y, 18) ||
+      nearRoad(x, y - 16, 14) ||
+      nearProject(x, y)
+    )
+      continue;
     const biome = biomeAt(x, y);
     const bank = nearRiver(x, y);
     const k = rand();
@@ -118,63 +124,41 @@ export function landscape(sprite) {
       } else if (k < 0.88) {
         kind = k < 0.76 ? "palm2" : "palm0";
       } else {
-        kind = k < 0.94 ? "hut" : "stall";
+        kind = "tree";
       }
     } else if (biome === "coast") {
-      // Coastal dwarf palms, windswept palms, fishing huts
+      // Coastal dwarf palms, windswept palms
       if (k < 0.42) kind = "palm1";
       else if (k < 0.72) kind = "palm2";
       else if (k < 0.86) kind = "mangrove";
-      else kind = k < 0.94 ? "blue" : "hut";
+      else kind = "tree";
     } else if (biome === "paddy") {
-      // Giồng Trôm - Ba Tri coconut rows, banana clusters, village huts
+      // Giồng Trôm - Ba Tri coconut rows, banana clusters
       if (k < 0.38) kind = "palm0";
       else if (k < 0.6) kind = "palm1";
       else if (k < 0.76) kind = "banana";
-      else if (k < 0.89) kind = "tree";
-      else kind = k < 0.95 ? "hut" : "stall";
+      else kind = "tree";
     } else {
       // Châu Thành - TP. Bến Tre lush coconut capital
       if (k < 0.38) kind = "palm0";
       else if (k < 0.62) kind = "palm2";
       else if (k < 0.78) kind = "tree";
       else if (k < 0.88) kind = "flower" + (i % 2);
-      else kind = k < 0.94 ? "blue" : "stall";
+      else kind = "tree";
     }
     props.push([x, y, kind, size]);
   }
 
-  const plots = tiles.map((t) => {
-    let best = -Infinity,
-      site;
-    for (let i = 0; i < 24; i++) {
-      const a = (i * Math.PI) / 12,
-        x = t.x + Math.cos(a) * 17,
-        y = t.y + Math.sin(a) * 17 + 5;
-      const score =
-        (water(x, y) ? 0 : 10) +
-        (nearRoad(x, y - 6, 22) ? 0 : 15) -
-        Math.abs(Math.cos(a)) -
-        (Math.sin(a) > 0 ? 1 : 0);
-      if (score > best) {
-        site = [x, y];
-        best = score;
-      }
-    }
-    return site;
-  });
-
-  c.scale(3, 3);
-  c.translate(100, 0);
+  c.scale(RESOLUTION, RESOLUTION);
   c.lineJoin = c.lineCap = "round";
 
   // Rich tropical sea gradient (East Sea) & sandbars
-  const sea = c.createLinearGradient(-60, 20, 660, 590);
+  const sea = c.createLinearGradient(0, 20, WIDTH, HEIGHT);
   sea.addColorStop(0, "#4ed6d6");
   sea.addColorStop(0.55, "#28b5c2");
   sea.addColorStop(1, "#118ca3");
   c.fillStyle = sea;
-  c.fillRect(-100, 0, 840, 630);
+  c.fillRect(0, 0, WIDTH, HEIGHT);
 
   // Shallow coral/sand shoals around the island coastline
   stroke(coast, 28, "#59dcd288");
@@ -192,17 +176,17 @@ export function landscape(sprite) {
   c.clip(coast);
 
   // Regional base ground washes
-  const orchardWash = c.createRadialGradient(225, 285, 15, 225, 285, 145);
+  const orchardWash = c.createRadialGradient(820, 660, 18, 820, 660, 410);
   orchardWash.addColorStop(0, "#8fd14f");
   orchardWash.addColorStop(1, "#a3d65800");
   c.fillStyle = orchardWash;
-  c.fillRect(60, 140, 320, 300);
+  c.fillRect(400, 245, 850, 850);
 
-  const coastWash = c.createLinearGradient(470, 200, 660, 480);
+  const coastWash = c.createLinearGradient(1250, 390, 2030, 990);
   coastWash.addColorStop(0, "#fbe39c00");
   coastWash.addColorStop(1, "#fbe296aa");
   c.fillStyle = coastWash;
-  c.fillRect(430, 140, 260, 450);
+  c.fillRect(1240, 0, WIDTH, HEIGHT);
 
   // Textured fields, rice paddies, flower strips & orchards by biome
   const palettes = {
@@ -211,10 +195,11 @@ export function landscape(sprite) {
     paddy: ["#dce75b", "#f1dc58", "#b9df56", "#8cca48", "#e8e365"],
     coast: ["#e8df82", "#c4df6b", "#f4e39a", "#9ed35c", "#dfda7b"],
   };
-  for (let i = 0; i < 3400; i++) {
-    const x = rand() * 760 - 60,
-      y = rand() * 540 + 70,
+  for (let i = 0; i < 24000; i++) {
+    const x = rand() * WIDTH,
+      y = rand() * HEIGHT,
       r = rand() * 15 + 5;
+    if (nearProject(x, y) || nearRoad(x, y, 17)) continue;
     const pal = palettes[biomeAt(x, y)];
     c.save();
     c.translate(x, y);
@@ -228,12 +213,7 @@ export function landscape(sprite) {
   }
 
   // Coastal aquaculture shrimp/salt ponds in Bình Đại, Ba Tri & Thạnh Phú
-  for (const [px, py, rot] of [
-    [592, 246, 0.22],
-    [606, 294, -0.15],
-    [526, 386, 0.3],
-    [484, 515, -0.25],
-  ]) {
+  for (const [px, py, rot] of ponds) {
     c.save();
     c.translate(px, py);
     c.rotate(rot);
@@ -251,10 +231,7 @@ export function landscape(sprite) {
   }
 
   // Mỹ Lồng traditional rice-paper drying racks (sân phơi bánh tráng Mỹ Lồng)
-  for (const [mx, my] of [
-    [378, 255],
-    [392, 265],
-  ]) {
+  for (const [mx, my] of racks) {
     c.save();
     c.translate(mx, my);
     c.rotate(-0.25);
@@ -271,16 +248,7 @@ export function landscape(sprite) {
     c.restore();
   }
 
-  // Warm brick plazas around major town markets (Chợ Bến Tre, Mỏ Cày, Ba Tri)
-  for (const [tx, ty, rad] of [
-    [270, 165, 20],
-    [515, 336, 15],
-    [272, 364, 15],
-  ]) {
-    oval(tx, ty, rad, rad * 0.68, "#f2cf9288", -0.2);
-  }
-
-  // 4 Mekong River branches with lush alluvial banks & depth gradients
+  // River channels with lush alluvial banks & depth gradients
   for (const [extra, color] of [
     [7.5, "#609a3c"],
     [5.2, "#ffe088"],
@@ -297,97 +265,13 @@ export function landscape(sprite) {
   c.save();
   c.setTransform(1, 0, 0, 1, 0, 0);
   const waves = [];
-  for (let i = 0; i < 11000; i++) {
-    const x = rand() * 840 - 100,
-      y = rand() * 630;
+  for (let i = 0; i < 21000; i++) {
+    const x = rand() * WIDTH,
+      y = rand() * HEIGHT;
     if (water(x, y, -3)) waves.push([x, y, rand() * 3.2 + 0.6]);
   }
   c.restore();
   for (const [x, y, w] of waves) oval(x, y, w, 0.36, "#e5ffec96", 0.06);
-
-  // Planked crossings and Rạch Miễu / Hàm Luông cable-stayed spans
-  function bridge(x, y, a, length, tower) {
-    c.save();
-    c.translate(x, y);
-    c.rotate(a);
-    const l = length / 2;
-    c.fillStyle = "#114e5560";
-    c.fillRect(-l + 2, -2, length, 10);
-    for (let i = -l; i < l; i += 2) {
-      c.fillStyle = i % 4 ? "#df9346" : "#efb465";
-      c.fillRect(i, -4, 1.92, 8);
-    }
-    for (const side of [-1, 1]) {
-      c.fillStyle = "#94502c";
-      c.fillRect(-l, 4 * side, length, 1);
-      for (let i = -l; i <= l; i += 6) c.fillRect(i, 4 * side - 1, 1.5, 2.5);
-    }
-    c.restore();
-    if (tower) {
-      for (const side of [-1, 1]) {
-        const u = x + side * length * 0.23 * Math.cos(a),
-          v = y + side * length * 0.23 * Math.sin(a);
-        for (let j = -3; j <= 3; j++)
-          stroke(
-            new Path2D(
-              "M" +
-                u +
-                " " +
-                (v - 19) +
-                "L" +
-                (u + j * 5 * Math.cos(a)) +
-                " " +
-                (v + j * 5 * Math.sin(a)),
-            ),
-            0.48,
-            "#fffbd8",
-          );
-        c.fillStyle = "#ac5533";
-        c.fillRect(u - 1.8, v - 21, 3.6, 22);
-        c.fillStyle = "#ffebbc";
-        c.fillRect(u - 1.8, v - 21, 2.3, 22);
-      }
-    }
-  }
-  bridge(307, 177, -0.43, 53, true);
-  bridge(383, 253, -0.7, 43);
-  bridge(496, 195, 1.95, 36);
-  bridge(202, 244, -0.45, 26);
-
-  // Wooden river piers & boat docks
-  for (const [x, y] of [
-    [263, 153],
-    [247, 150],
-    [327, 193],
-    [449, 314],
-    [565, 255],
-    [392, 146],
-  ]) {
-    c.fillStyle = "#804627";
-    c.fillRect(x - 4, y - 10, 8, 18);
-    for (let j = 0; j < 9; j++) {
-      c.fillStyle = "#ecac64";
-      c.fillRect(x - 4, y - 10 + j * 2, 8, 1.7);
-    }
-  }
-
-  // Signature coastal lighthouses, market stalls & Cái Mơn floral landmarks
-  props.push(
-    [265, 153, "stall", 34],
-    [245, 151, "blue", 30],
-    [328, 198, "hut", 36],
-    [222, 159, "palm1", 44],
-    [264, 193, "palm0", 39],
-    [357, 219, "tree", 38],
-    [650, 304, "lighthouse", 44],
-    [542, 412, "lighthouse", 40],
-    [507, 553, "lighthouse", 42],
-    [182, 224, "flower0", 30],
-    [198, 242, "flower1", 28],
-    [174, 252, "flower2", 28],
-    [514, 352, "stall", 32],
-    [282, 376, "stall", 32],
-  );
 
   function drawProp(ctx, key, x, y, size) {
     ctx.save();
@@ -407,9 +291,11 @@ export function landscape(sprite) {
             ? "🌺"
             : key === "banana" || key === "tree" || key === "mangrove"
               ? "🌳"
-              : key === "lighthouse"
-                ? "🗼"
-                : "🏠",
+              : key === "stall"
+                ? "🏪"
+                : key === "lighthouse"
+                  ? "🗼"
+                  : "🏠",
         -7,
         1,
       );
@@ -417,10 +303,16 @@ export function landscape(sprite) {
     ctx.restore();
   }
 
+  props.push(...landmarks);
   props
-    .filter(([x, y]) => Math.abs(x - 307) > 28 || Math.abs(y - 176) > 21)
     .sort((a, b) => a[1] - b[1])
     .forEach(([x, y, k, size]) => drawProp(c, k, x, y, size));
+
+  for (const lane of lanes) {
+    const path = new Path2D("M" + lane.join("L"));
+    stroke(path, 4.3, "#86633391");
+    stroke(path, 3.1, "#f3d59d");
+  }
 
   // Scenic country & town road loop
   stroke(route, 6.2, "#7954369c");
@@ -429,7 +321,81 @@ export function landscape(sprite) {
   stroke(route, 1.05, "#c28d4c");
   c.setLineDash([]);
 
+  plots.forEach((p, i) => {
+    if (!p) return;
+    const [x, y] = p;
+    const path = new Path2D("M" + stops[i] + "L" + p);
+    stroke(path, 2.4, "#91673488");
+    stroke(path, 1.5, "#fff0bd");
+    c.beginPath();
+    c.roundRect(x - 12, y - 8, 24, 16, 4);
+    c.fillStyle = "#bd9959";
+    c.fill();
+    c.beginPath();
+    c.roundRect(x - 12, y - 9, 24, 16, 4);
+    c.fillStyle = "#e7ce88";
+    c.fill();
+    c.strokeStyle = "#fff9cf";
+    c.lineWidth = 1;
+    c.stroke();
+    c.fillStyle = "#b0874a66";
+    for (const [dx, dy] of [
+      [-8, -4],
+      [-5, -3],
+      [6, 2],
+      [8, 0],
+      [-7, 3],
+      [6, -5],
+    ])
+      oval(x + dx, y + dy, 0.95, 0.5, c.fillStyle, -0.32);
+  });
+  bridges.forEach((b) => bridge(c, b, b.i === 6));
   return (cached = { sprite, bg, plots, drawProp });
+}
+
+function bridge(c, { x, y, angle: a, span: length }, tower) {
+  c.save();
+  c.translate(x, y);
+  c.rotate(a);
+  const l = length / 2;
+  c.fillStyle = "#114e5560";
+  c.fillRect(-l + 2, -2, length, 10);
+  for (let i = -l; i < l; i += 2) {
+    c.fillStyle = Math.floor((i + l) / 2) % 2 ? "#df9346" : "#efb465";
+    c.fillRect(i, -4, 1.92, 8);
+  }
+  for (const side of [-1, 1]) {
+    c.fillStyle = "#94502c";
+    c.fillRect(-l, 4 * side, length, 1);
+    for (let i = -l; i <= l; i += 6) c.fillRect(i, 4 * side - 1, 1.5, 2.5);
+  }
+  c.restore();
+  if (tower) {
+    for (const side of [-1, 1]) {
+      const u = x + side * length * 0.23 * Math.cos(a),
+        v = y + side * length * 0.23 * Math.sin(a);
+      for (let j = -3; j <= 3; j++) {
+        c.strokeStyle = "#fffbd8";
+        c.lineWidth = 0.55;
+        c.stroke(
+          new Path2D(
+            "M" +
+              u +
+              " " +
+              (v - 19) +
+              "L" +
+              (u + j * 5 * Math.cos(a)) +
+              " " +
+              (v + j * 5 * Math.sin(a)),
+          ),
+        );
+      }
+      c.fillStyle = "#ac5533";
+      c.fillRect(u - 1.8, v - 21, 3.6, 22);
+      c.fillStyle = "#ffebbc";
+      c.fillRect(u - 1.8, v - 21, 2.3, 22);
+    }
+  }
 }
 
 export function paint(canvas, lots, sprite, project) {
@@ -438,13 +404,15 @@ export function paint(canvas, lots, sprite, project) {
   canvas.height = bg.height;
   const c = canvas.getContext("2d");
   c.drawImage(bg, 0, 0);
-  c.scale(3, 3);
-  c.translate(100, 0);
+  c.scale(RESOLUTION, RESOLUTION);
 
-  // Render completed (and active under-construction) Cooperative Family Projects!
   const doneIds = new Set((project?.completed || []).map((p) => p.id));
   for (const [pid, [px, py]] of Object.entries(PROJECT_SITES)) {
     if (doneIds.has(pid)) {
+      if (pid === "bridge") {
+        bridge(c, mainBridge, true);
+        continue;
+      }
       c.save();
       c.fillStyle = "#ffe57f88";
       c.beginPath();
@@ -452,26 +420,29 @@ export function paint(canvas, lots, sprite, project) {
       c.fill();
       c.restore();
       drawProp(c, "proj_" + pid, px, py, 48);
-    } else if (project?.id === pid && project?.current > 0) {
-      c.save();
-      c.strokeStyle = "#fff3b0";
-      c.lineWidth = 1.1;
-      c.setLineDash([2, 2]);
-      c.beginPath();
-      c.ellipse(px, py, 13, 8, 0, 0, Math.PI * 2);
-      c.stroke();
-      c.restore();
     }
   }
 
   // Sort owned lots by y so taller high-tier towers layer naturally in depth!
   const activeLots = [];
   lots.forEach((lot, i) => {
-    if (lot) activeLots.push({ lot, i, pos: plots[i] });
+    if (!lot || !plots[i]) return;
+    if (lot.level > 0) activeLots.push({ lot, i, pos: plots[i] });
+    else {
+      const [x, y] = plots[i];
+      c.beginPath();
+      c.roundRect(x - 12, y - 8, 24, 16, 4);
+      c.strokeStyle = colors[lot.id];
+      c.lineWidth = 2;
+      c.stroke();
+    }
   });
   activeLots.sort((a, b) => a.pos[1] - b.pos[1]);
 
-  for (const { lot, pos: [x, y] } of activeLots) {
+  for (const {
+    lot,
+    pos: [x, y],
+  } of activeLots) {
     const tier = houseTier(lot.level);
     const col = colors[lot.id];
     // Upgraded foundation pad by tier
@@ -486,8 +457,7 @@ export function paint(canvas, lots, sprite, project) {
     c.strokeStyle = col;
     c.lineWidth = tier >= 3 ? 1.4 : 0.8;
     c.strokeRect(x - 8.5, y - 6.2, 17, 9.5);
-    const propSize =
-      tier >= 7 ? 48 : tier >= 5 ? 45 : tier >= 3 ? 41 : 38;
+    const propSize = tier >= 7 ? 48 : tier >= 5 ? 45 : tier >= 3 ? 41 : 38;
     drawProp(c, lot.id + "-" + tier, x, y, propSize);
   }
 }

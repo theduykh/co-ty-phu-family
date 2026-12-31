@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
+import { WIDTH, RESOLUTION, plots } from "./geography.js";
 mkdirSync("output/playwright", { recursive: true });
 const pins = Array.from({ length: 13 }, () => "123456");
 const proc = spawn(process.execPath, ["server.js"], {
@@ -31,6 +32,19 @@ try {
       hasTouch: true,
     });
     pages.push(page);
+    if (!i)
+      await page.addInitScript(() => {
+        // Replay synthetic map states in this tab only, without server writes.
+        window.EventSource = class extends EventSource {
+          constructor(...args) {
+            super(...args);
+            window.gameStream = this;
+            this.addEventListener("message", (e) => {
+              window.lastFrame = JSON.parse(e.data);
+            });
+          }
+        };
+      });
     page.setDefaultTimeout(6000);
     page.on("pageerror", (e) => console.error(e));
     page.on("console", (m) => {
@@ -47,7 +61,7 @@ try {
   await a.getByText("Xếp hạng").click();
   for (let i = 0; i < 6; ++i) {
     await b.getByText(/Gieo xúc/).click();
-    await b.waitForTimeout(1150);
+    await b.waitForSelector(".rollBtn:enabled");
     if (await b.getByText(/Mua ·/).count()) break;
   }
   await b.getByText(/Mua ·/).click();
@@ -56,7 +70,7 @@ try {
   await a.getByText("Bản đồ").click();
   await a.waitForTimeout(650);
   for (const [i, page] of pages.entries()) {
-    await page.waitForSelector("canvas[width='2520']");
+    await page.waitForSelector(`canvas[width='${WIDTH * RESOLUTION}']`);
     assert((await page.locator("svg image").count()) > 1);
     assert(
       await page.evaluate(
@@ -93,7 +107,23 @@ try {
   const original = await scale();
   const curText = await a.locator(".panel small").first().textContent();
   const curIdx = Number(curText.match(/Ô (\d+)/)?.[1] ?? 0);
-  const nextIdx = (curIdx + 1) % 96;
+  const nextIdx = await a
+    .locator("[data-tile]")
+    .evaluateAll((nodes, current) => {
+      const map = document.querySelector(".map").getBoundingClientRect();
+      const candidates = nodes.filter((node) => {
+        const { x, y, width, height } = node.getBoundingClientRect();
+        return (
+          +node.dataset.tile !== current &&
+          x >= 0 &&
+          x + width <= map.width &&
+          y > map.top + 90 &&
+          y + height < map.bottom - 12 &&
+          (x < map.width - 60 || y < map.bottom - 200)
+        );
+      });
+      return Number(candidates[0].dataset.tile);
+    }, curIdx);
   const tile = await a.locator(`[data-tile='${nextIdx}']`).boundingBox();
   await a.touchscreen.tap(tile.x + tile.width / 2, tile.y + tile.height / 2);
   await a
@@ -145,10 +175,100 @@ try {
   });
   await b.emulateMedia({ reducedMotion: "reduce" });
   await b.reload();
-  await b.waitForSelector("canvas[width='2520']");
+  await b.waitForSelector(`canvas[width='${WIDTH * RESOLUTION}']`);
   assert.equal(await b.locator(".world image").count(), 0);
   await b.getByText(/Gieo xúc/).click();
   await b.getByText(/Gieo xúc/).waitFor();
+  await a.setViewportSize({ width: 390, height: 844 });
+  await a.evaluate((sites) => {
+    window.gameStream.close();
+    window.previewMap = (level, crowded, first = 29) => {
+      const frame = structuredClone(window.lastFrame);
+      frame.s.players.forEach(
+        (p, i) => (p.pos = crowded ? first : (first + i) % 96),
+      );
+      frame.s.lots = sites.map((p, i) =>
+        p && level >= 0 ? { level, id: i % 13 } : null,
+      );
+      if (level === 100)
+        frame.s.project.completed = [
+          { id: "bridge" },
+          { id: "park" },
+          { id: "market" },
+        ];
+      window.gameStream.onmessage({ data: JSON.stringify(frame) });
+    };
+  }, plots);
+  await a.evaluate(() => window.previewMap(-1, false, 0));
+  await a.waitForTimeout(1200);
+  await tap("Về vị trí");
+  await a.screenshot({ path: "output/playwright/cho-ben-tre.png" });
+  await tap("Toàn cảnh");
+  await a.screenshot({ path: "output/playwright/ben-tre.png" });
+  await tap("Về vị trí");
+  const hashes = [];
+  for (const level of [-1, 0, 1, 100]) {
+    await a.evaluate((l) => window.previewMap(l, false), level);
+    await a.waitForTimeout(level < 0 ? 1400 : 350);
+    await tap("Về vị trí");
+    hashes.push(
+      await a.locator(".world canvas").evaluate(
+        (c, [x, y, z]) => {
+          const bytes = c
+            .getContext("2d")
+            .getImageData((x - 8) * z, (y - 20) * z, 16 * z, 20 * z).data;
+          return bytes.reduce((h, v) => Math.imul(h ^ v, 16777619), 2166136261);
+        },
+        [...plots[29], RESOLUTION],
+      ),
+    );
+    await a.screenshot({ path: "output/playwright/bridge-" + level + ".png" });
+  }
+  assert.equal(new Set(hashes).size, 4);
+  const mapWorld = await a.locator(".world").boundingBox();
+  const unit = mapWorld.width / WIDTH;
+  const [px, py] = plots[28];
+  await a.touchscreen.tap(mapWorld.x + px * unit, mapWorld.y + py * unit);
+  await a
+    .locator(".panel small")
+    .filter({ hasText: /Ô 28\b/ })
+    .waitFor();
+  await tap("Về vị trí");
+  await tap("Toàn cảnh");
+  await a.screenshot({ path: "output/playwright/full-map.png" });
+  await tap("Về vị trí");
+  await a.evaluate(() => window.previewMap(100, true));
+  const group = a
+    .locator(".mapActor text")
+    .filter({ hasText: /^\+12$/ })
+    .first();
+  await group.waitFor();
+  await a.waitForTimeout(300);
+  const badgeBox = await group.boundingBox();
+  await a.touchscreen.tap(
+    badgeBox.x + badgeBox.width / 2,
+    badgeBox.y + badgeBox.height / 2,
+  );
+  await a.waitForSelector(".mapCrowd");
+  assert.equal(await a.locator(".mapCrowd button").count(), 14);
+  await a.screenshot({ path: "output/playwright/members.png" });
+  await a.locator(".mapCrowd button").first().click();
+  await a.bringToFront();
+  await a.emulateMedia({ reducedMotion: "no-preference" });
+  for (const [destination, steps] of [
+    [31, 2],
+    [43, 12],
+  ]) {
+    const start = await a.evaluate((dest) => {
+      window.previewMap(100, false, dest);
+      return performance.now();
+    }, destination);
+    await a.waitForSelector(".mapActor.isMe.isHop");
+    await a.waitForSelector(".rollBtn:enabled");
+    const elapsed = (await a.evaluate(() => performance.now())) - start;
+    console.log(steps, "steps including dice:", Math.round(elapsed), "ms");
+    assert(elapsed >= 440 + steps * 350 - 60);
+  }
   console.log("PASS");
 } finally {
   await browser?.close();

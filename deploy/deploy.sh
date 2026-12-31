@@ -5,7 +5,7 @@ umask 077
 mkdir -p data backups
 chown 1000:1000 data
 chmod 755 app app/dist app/dist/assets
-chmod 644 app/*.js app/package.json app/dist/index.html app/dist/assets/*
+chmod 644 app/*.js app/package.json app/outline.json app/dist/index.html app/dist/assets/*
 if [ ! -e .env ]; then
   python3 - <<'PY'
 import secrets

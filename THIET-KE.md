@@ -215,6 +215,9 @@ Dự kiến bổ sung gia hạn, chu kỳ và chiến lược ủy thác, bản 
 3. **Giai đoạn 3** chợ, đấu giá, tặng quà, bảng tin, biểu cảm, sinh nhật, dự án chung, danh hiệu, lịch sử.
 4. **Giai đoạn 4** nhân vật 3D cá nhân hóa, xe, thời tiết, ngày đêm, âm thanh, trò chơi nhỏ, thành phố mới, vô tận, thông báo di động.
 
+5. **Giai đoạn 5** đã triển khai Game Hub thu gọn và HUD trong suốt trên bản đồ.
+6. **[Giai đoạn 6](GIAI-DOAN-6.md)** đã mở rộng đất liền trên bản cục bộ, bố trí lại đường và 96 ô để phủ gần hết ba cù lao, có cầu ngay từ đầu mùa tại mọi nơi đường vượt sông, giữ nguyên đường bao Bến Tre và tên 16 mốc. Nhà dân, chợ và công trình đặc trưng nằm ngoài nền xây của người chơi.
+
 ## 19. Cấu hình nghiệm thu
 
 Mở một mùa mới 72 giờ. Kiểm tra 10 ví mỗi ví một triệu xu, 96 ô, hai viên xúc xắc, gieo độc lập, quyền mua, cấp 100, tiền thuê, chơi khi âm, thu 5.000 mỗi giờ, tự động 5 phút, bảng hạng sau thay đổi. Đối chiếu hai thiết bị, tắt trình duyệt, khởi động lại server và thử thao tác khi hết thời gian. Trước khi công khai, kiểm tra HTTPS và khôi phục từ bản sao, đo RAM, CPU, độ trễ trên VPS. Các tham số dài hạn ở mục 2–6 chưa chốt bằng dữ liệu chơi thật.

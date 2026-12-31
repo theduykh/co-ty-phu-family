@@ -148,8 +148,6 @@ header,
   cursor: grab;
 }
 .world {
-  width: 840px;
-  height: 630px;
   position: absolute;
   transform-origin: 0 0;
   pointer-events: none;
@@ -434,7 +432,7 @@ nav button {
 }
 .world canvas {
   mask-image:
-    linear-gradient(to bottom, transparent, #000 11%, #000 94%, transparent),
+    linear-gradient(to bottom, transparent, #000 4%, #000 96%, transparent),
     linear-gradient(to right, transparent, #000 3%, #000 96%, transparent);
   mask-composite: intersect;
 }
@@ -935,7 +933,7 @@ nav button {
   animation-delay: var(--bob-delay, 0s);
 }
 .mapActor.isHop .actorBody {
-  animation: pawnHop 0.24s ease-in-out infinite;
+  animation: pawnHop var(--step-time) ease-in-out infinite;
 }
 .meAura {
   animation: auraPulse 1.8s ease-in-out infinite;
@@ -2071,4 +2069,22 @@ nav button {
     grid-column: 1;
     grid-row: 1/4;
   }
+}
+
+.mapCrowd {
+  position:absolute;
+  inset: 18% 16% auto;
+  max-height:65%;
+  overflow:auto;
+  background:#fffbea;
+  box-shadow:0 6px 24px #10453755;
+  border-radius:14px;
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  touch-action:pan-y;
+}
+.mapCrowd button { padding:10px; background:transparent; color:#114e49; }
+.mapCrowd button:first-child { grid-column:1/-1; background:#114e49; color:white; }
+@media (prefers-reduced-motion:no-preference){
+ .mapActor.isHop { transition:transform var(--step-time) linear; }
 }
