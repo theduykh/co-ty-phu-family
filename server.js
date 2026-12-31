@@ -4,6 +4,8 @@ import { readFileSync, writeFileSync, readdirSync, existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { names, create, advance, act, nextAutoDue } from "./game.js";
 import { controls, phase } from "./control.js";
+import { viewFor, computePatch, jsonEq } from "./protocol.js";
+
 const env = process.env,
   production = env.NODE_ENV === "production";
 const pins =
@@ -30,6 +32,7 @@ if (!env.PINS && !existsSync("local-pins.txt"))
     names.map((n, i) => n + " " + pins[i]).join("\n"),
     { mode: 0o600 },
   );
+
 const schema =
   "CREATE TABLE IF NOT EXISTS family_season(id integer PRIMARY KEY, data text NOT NULL)";
 const select = "SELECT data FROM family_season WHERE id=1";
@@ -61,66 +64,253 @@ if (env.DATABASE_URL) {
   const stmt = db.prepare(upsert.replace("$1", "?"));
   save = (data) => stmt.run(data);
 }
+
 let state = raw ? JSON.parse(raw) : null,
+  stateRev = 1,
   queue = Promise.resolve();
 if (state && state.players?.length !== names.length) state = null;
+
+// Write-behind persistence: respond to players immediately from RAM, coalesce disk writes
+let saveDirty = false,
+  saveTimer = null,
+  firstDirtyAt = 0;
+
+async function flushSave() {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  if (!saveDirty || !state) {
+    saveDirty = false;
+    firstDirtyAt = 0;
+    return;
+  }
+  saveDirty = false;
+  firstDirtyAt = 0;
+  try {
+    const writing = save(JSON.stringify(state));
+    if (writing?.then) await writing;
+  } catch (err) {
+    console.error("Lỗi ghi dữ liệu nền:", err);
+  }
+}
+
+function flushSaveSync() {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  if (!saveDirty || !state) return;
+  saveDirty = false;
+  firstDirtyAt = 0;
+  try {
+    save(JSON.stringify(state));
+  } catch (err) {
+    console.error("Lỗi flush khi thoát:", err);
+  }
+}
+
+function scheduleSave() {
+  if (!state) return;
+  const now = Date.now();
+  if (!saveDirty) firstDirtyAt = now;
+  saveDirty = true;
+  if (now - firstDirtyAt >= 900) {
+    flushSave();
+    return;
+  }
+  if (!saveTimer) {
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      flushSave();
+    }, 180);
+  }
+}
+
+for (const sig of ["SIGINT", "SIGTERM"]) {
+  process.on(sig, () => {
+    flushSaveSync();
+    process.exit(0);
+  });
+}
+process.on("beforeExit", flushSaveSync);
+
 const die = () => randomInt(1, 7),
-  streams = new Map(),
+  streams = new Map(), // Legacy SSE fallback: res -> sessionKey
+  wsClients = new Map(), // WebSocket clients: socket -> { key, rev, lastView, lastOnline, ackId, alive }
   sessions = new Map(),
   attempts = new Map(),
   next = new Map(),
   disconnectedAt = new Map();
 const OFFLINE_AUTO_MS = 5 * 60 * 1000;
+const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+
+function encodeWsFrame(opcode, payloadBuf) {
+  const len = payloadBuf.length;
+  let hdr;
+  if (len < 126) {
+    hdr = Buffer.allocUnsafe(2);
+    hdr[0] = 0x80 | opcode;
+    hdr[1] = len;
+  } else if (len < 65536) {
+    hdr = Buffer.allocUnsafe(4);
+    hdr[0] = 0x80 | opcode;
+    hdr[1] = 126;
+    hdr.writeUInt16BE(len, 2);
+  } else {
+    hdr = Buffer.allocUnsafe(10);
+    hdr[0] = 0x80 | opcode;
+    hdr[1] = 127;
+    hdr.writeBigUInt64BE(BigInt(len), 2);
+  }
+  return Buffer.concat([hdr, payloadBuf]);
+}
+
+function sendWsJson(socket, obj) {
+  if (socket.destroyed || !socket.writable) return false;
+  if (socket.writableLength > 512 * 1024) {
+    socket.destroy();
+    return false;
+  }
+  socket.write(encodeWsFrame(0x1, Buffer.from(JSON.stringify(obj), "utf8")));
+  return true;
+}
+
+function closeWs(socket) {
+  if (!socket.destroyed && socket.writable) {
+    try {
+      socket.write(encodeWsFrame(0x8, Buffer.alloc(0)));
+    } catch {}
+  }
+  socket.end();
+}
+
 function isOnline(id) {
   for (const key of streams.values()) {
     if (sessions.get(key)?.id === id) return true;
   }
+  for (const c of wsClients.values()) {
+    if (sessions.get(c.key)?.id === id) return true;
+  }
   return false;
 }
+
 function onlineIds() {
   const set = new Set();
   for (const key of streams.values()) {
     const uid = sessions.get(key)?.id;
     if (Number.isInteger(uid)) set.add(uid);
   }
+  for (const c of wsClients.values()) {
+    const uid = sessions.get(c.key)?.id;
+    if (Number.isInteger(uid)) set.add(uid);
+  }
   return [...set];
 }
-function send(res, s) {
+
+function sendSse(res, s, online) {
   if (!s) return;
   const id = sessions.get(streams.get(res))?.id;
   if (id === undefined || res.writableNeedDrain) return res.end();
-  const players = s.players.map((p) =>
-    p.id === id
-      ? p
-      : {
-          id: p.id,
-          name: p.name,
-          look: p.look,
-          cash: p.cash,
-          pos: p.pos,
-          rolls: p.rolls,
-          auto: p.auto,
-          dice: p.dice,
-          stats: p.stats,
-          buffs: p.buffs,
-        },
-  );
   res.write(
     "data: " +
       JSON.stringify({
-        s: { ...s, players },
-        online: onlineIds(),
+        s: viewFor(s, id),
+        online,
         time: Date.now(),
       }) +
       "\n\n",
   );
 }
-function update(id, action, command) {
+
+function sendWsState(socket, client, s, online, forceFull = false, ackInfo = null) {
+  if (!s) return;
+  const id = sessions.get(client.key)?.id;
+  if (id === undefined) {
+    wsClients.delete(socket);
+    closeWs(socket);
+    return;
+  }
+  const nextView = structuredClone(viewFor(s, id));
+  const now = Date.now();
+  const extra = {};
+  if (ackInfo && ackInfo.socket === socket && ackInfo.reqId !== undefined) {
+    extra.ackId = ackInfo.reqId;
+  }
+
+  if (forceFull || !client.lastView) {
+    client.lastView = nextView;
+    client.lastOnline = online;
+    const rev = (client.rev || 0) + 1;
+    client.rev = rev;
+    sendWsJson(socket, {
+      type: "full",
+      rev,
+      s: nextView,
+      online,
+      time: now,
+      ...extra,
+    });
+    return;
+  }
+
+  const patch = computePatch(client.lastView, nextView);
+  const onlineChanged = !jsonEq(client.lastOnline, online);
+  if (!patch && !onlineChanged && !extra.ackId) {
+    return;
+  }
+  const baseRev = client.rev;
+  const rev = baseRev + 1;
+  client.lastView = nextView;
+  client.lastOnline = online;
+  client.rev = rev;
+  const msg = {
+    type: "delta",
+    baseRev,
+    rev,
+    time: now,
+    ...extra,
+  };
+  if (patch) msg.patch = patch;
+  if (onlineChanged) msg.online = online;
+  sendWsJson(socket, msg);
+}
+
+function broadcast(s, forceFull = false, ackInfo = null) {
+  if (!s) return;
+  const online = onlineIds();
+  for (const [res] of streams) sendSse(res, s, online);
+  for (const [socket, client] of wsClients) {
+    sendWsState(socket, client, s, online, forceFull, ackInfo);
+  }
+}
+
+function actionCooldownMs(kind) {
+  if (kind === "roll") return 400;
+  if (
+    kind === "invest" ||
+    kind === "react_feed" ||
+    kind === "claim_quest" ||
+    kind === "claim_combo" ||
+    kind === "use_item"
+  ) {
+    return 25;
+  }
+  return 80;
+}
+
+function update(id, action, command, ackInfo = null) {
   const job = queue.then(async () => {
     const now = Date.now();
     if (command) {
+      await flushSave();
       const { s, revoke } = admin.change(command, state, die);
       state = s;
+      stateRev++;
+      if (state) {
+        const writing = save(JSON.stringify(state));
+        if (writing?.then) await writing;
+      }
       for (const [key, v] of sessions)
         if (revoke === true || revoke === v.id) sessions.delete(key);
       if (typeof revoke === "number") attempts.delete(revoke);
@@ -129,8 +319,15 @@ function update(id, action, command) {
         if (!sessions.has(key) || !s) {
           streams.delete(res);
           res.end();
-        } else send(res, s);
+        }
       }
+      for (const [socket, client] of wsClients) {
+        if (!sessions.has(client.key) || !s) {
+          wsClients.delete(socket);
+          closeWs(socket);
+        }
+      }
+      if (s) broadcast(s, true);
       return;
     }
     if (!state && id === undefined) return;
@@ -155,7 +352,9 @@ function update(id, action, command) {
       now < nextAutoDue(state)
     )
       return;
-    const s = state ? structuredClone(state) : create(now, undefined, Math.random);
+    const s = state
+      ? structuredClone(state)
+      : create(now, undefined, Math.random);
     const prevTick = state?.tick,
       prevSlot = state?.slot;
     for (const pid of offlineToEnable) s.players[pid].auto = true;
@@ -168,24 +367,42 @@ function update(id, action, command) {
       prevTick !== s.tick ||
       prevSlot !== s.slot
     ) {
-      const writing = save(JSON.stringify(s));
-      if (writing?.then) await writing;
+      const wasInitial = !state;
       state = s;
-      for (const [res] of streams) send(res, s);
+      stateRev++;
+      // Broadcast immediately before disk I/O for sub-millisecond responsiveness
+      broadcast(s, wasInitial, ackInfo);
+      scheduleSave();
     }
   });
   queue = job.catch(() => {});
   return job;
 }
+
 setInterval(() => update().catch(console.error), 5000);
 setInterval(() => {
-  for (const [key, v] of sessions)
-    if (v.until < Date.now()) sessions.delete(key);
+  const now = Date.now();
+  for (const [key, v] of sessions) if (v.until < now) sessions.delete(key);
   for (const [res, key] of streams)
     if (!sessions.has(key) || res.writableNeedDrain) res.end();
     else res.write(": ping\n\n");
-  for (const [k, v] of attempts) if (v.until < Date.now()) attempts.delete(k);
+  for (const [socket, client] of wsClients) {
+    if (!sessions.has(client.key)) {
+      wsClients.delete(socket);
+      closeWs(socket);
+    } else if (!client.alive) {
+      wsClients.delete(socket);
+      socket.destroy();
+    } else {
+      client.alive = false;
+      if (!socket.destroyed && socket.writable) {
+        socket.write(encodeWsFrame(0x9, Buffer.alloc(0)));
+      }
+    }
+  }
+  for (const [k, v] of attempts) if (v.until < now) attempts.delete(k);
 }, 20000);
+
 const files = new Map();
 for (const file of [
   "index.html",
@@ -194,160 +411,381 @@ for (const file of [
   files.set("/" + file, readFileSync("dist/" + file));
 }
 const hash = (t) => createHash("sha256").update(t).digest("hex");
-http
-  .createServer(async (req, res) => {
-    const reply = (code, data) => {
-      res.writeHead(code, {
-        "Content-Type": "application/json",
-        "Cache-Control": "no-store",
-      });
-      res.end(JSON.stringify(data));
-    };
-    const url = req.url.split("?")[0];
-    if (url !== base && !url.startsWith(base + "/")) return reply(404, {});
-    const path = url.slice(base.length) || "/";
-    if (!path.startsWith("/api/")) {
-      const file = ["/", "/admin", "/admin/"].includes(path)
-        ? "/index.html"
-        : path;
-      if (file === "/index.html") {
-        res.setHeader("Cache-Control", "no-store");
-        res.setHeader(
-          "Content-Security-Policy",
-          "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
-        );
-      }
-      if (!files.has(file)) return reply(404, {});
+
+function getSessionFromCookie(req) {
+  const key = hash(
+    req.headers.cookie?.match(/(?:^|; *)family=([a-f0-9]+)/)?.[1] || "",
+  );
+  return { key, session: sessions.get(key) };
+}
+
+const server = http.createServer(async (req, res) => {
+  const reply = (code, data) => {
+    res.writeHead(code, {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+    });
+    res.end(JSON.stringify(data));
+  };
+  const url = req.url.split("?")[0];
+  if (url !== base && !url.startsWith(base + "/")) return reply(404, {});
+  const path = url.slice(base.length) || "/";
+  if (!path.startsWith("/api/")) {
+    const file = ["/", "/admin", "/admin/"].includes(path)
+      ? "/index.html"
+      : path;
+    if (file === "/index.html") {
+      res.setHeader("Cache-Control", "no-store");
       res.setHeader(
-        "Content-Type",
-        file.endsWith(".css")
-          ? "text/css"
-          : file.endsWith(".js")
-            ? "text/javascript"
-            : "text/html; charset=utf-8",
+        "Content-Security-Policy",
+        "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       );
-      return res.end(files.get(file));
     }
-    try {
-      const key = hash(
-        req.headers.cookie?.match(/(?:^|; *)family=([a-f0-9]+)/)?.[1] || "",
+    if (!files.has(file)) return reply(404, {});
+    res.setHeader(
+      "Content-Type",
+      file.endsWith(".css")
+        ? "text/css"
+        : file.endsWith(".js")
+          ? "text/javascript"
+          : "text/html; charset=utf-8",
+    );
+    return res.end(files.get(file));
+  }
+  try {
+    const { key, session } = getSessionFromCookie(req);
+    if (req.method === "GET" && path === "/api/events") {
+      if (!session || session.until < Date.now()) return reply(401, {});
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "private, no-store",
+        "X-Accel-Buffering": "no",
+      });
+      streams.set(res, key);
+      disconnectedAt.delete(session.id);
+      res.on("close", () => {
+        streams.delete(res);
+        if (!isOnline(session.id)) disconnectedAt.set(session.id, Date.now());
+        if (state) broadcast(state);
+      });
+      if (state) broadcast(state);
+      else sendSse(res, state, onlineIds());
+      return;
+    }
+    if (
+      req.method !== "POST" ||
+      req.headers["content-type"] !== "application/json" ||
+      req.headers["sec-fetch-site"] === "cross-site"
+    )
+      return reply(403, {});
+    const auth = req.headers.authorization;
+    const limit = path === "/api/admin" && admin?.valid(auth) ? 32000 : 1024;
+    let body = "";
+    req.setEncoding("utf8");
+    for await (const chunk of req) {
+      body += chunk;
+      if (body.length > limit) return reply(413, {});
+    }
+    const a = JSON.parse(body);
+    if (!a || typeof a !== "object") return reply(400, {});
+    if (path === "/api/lobby")
+      return reply(200, {
+        profiles: admin?.profiles(),
+        phase: admin ? phase(state) : "open",
+        trial: !!state?.trial,
+      });
+    if (path === "/api/admin") {
+      if (!admin)
+        return reply(404, { error: "Chưa cấu hình quản trị SQLite" });
+      if (a.op === "login") return reply(200, admin.login(a.key));
+      if (!admin.valid(auth))
+        return reply(401, { error: "Đăng nhập lại để quản trị" });
+      if (a.op === "logout") {
+        admin.logout();
+        return reply(200, {});
+      }
+      if (a.op !== "status" && a.op !== "online")
+        await update(undefined, undefined, a);
+      const online = onlineIds();
+      if (a.op === "online") return reply(200, { online });
+      return reply(200, admin.status(state, online));
+    }
+    if (path === "/api/login") {
+      const id = a.id;
+      if (!Number.isInteger(id) || !names[id]) return reply(400, {});
+      const limit = attempts.get(id) ?? {
+        count: 0,
+        until: Date.now() + 60000,
+      };
+      attempts.set(id, limit);
+      if (++limit.count > 6)
+        return reply(429, { error: "Thử lại sau một phút" });
+      if (admin ? !admin.match(id, a.pin) : pins[id] !== a.pin)
+        return reply(401, { error: "Sai mã PIN" });
+      attempts.delete(id);
+      disconnectedAt.delete(id);
+      await update(id);
+      if (state && !state.paused && !state.closed && state.players[id]?.auto) {
+        await update(id, { kind: "auto", on: false }).catch(() => {});
+      }
+      const token = randomBytes(32).toString("hex");
+      sessions.set(hash(token), { id, until: Date.now() + 7 * 86400000 });
+      res.setHeader(
+        "Set-Cookie",
+        "family=" +
+          token +
+          "; HttpOnly; SameSite=Strict; Path=" +
+          (base || "/") +
+          "; Max-Age=604800" +
+          (production ? "; Secure" : ""),
       );
-      const session = sessions.get(key);
-      if (req.method === "GET" && path === "/api/events") {
-        if (!session || session.until < Date.now()) return reply(401, {});
-        res.writeHead(200, {
-          "Content-Type": "text/event-stream",
-          "Cache-Control": "private, no-store",
-          "X-Accel-Buffering": "no",
-        });
-        streams.set(res, key);
-        disconnectedAt.delete(session.id);
-        res.on("close", () => {
-          streams.delete(res);
-          if (!isOnline(session.id)) disconnectedAt.set(session.id, Date.now());
-          if (state) for (const [r] of streams) send(r, state);
-        });
-        if (state) {
-          for (const [r] of streams) send(r, state);
-        } else {
-          send(res, state);
+      return reply(200, { id });
+    }
+    if (path === "/api/me" && (!session || session.until < Date.now()))
+      return reply(200, { id: null });
+    if (!session || session.until < Date.now())
+      return reply(401, { error: "Vui lòng đăng nhập lại" });
+    const { id } = session;
+    if (path === "/api/logout") {
+      sessions.delete(key);
+      for (const [r, k] of streams) if (k === key) r.end();
+      for (const [sock, c] of wsClients) {
+        if (c.key === key) {
+          wsClients.delete(sock);
+          closeWs(sock);
         }
+      }
+    } else if (path === "/api/action") {
+      if (next.get(id) > Date.now())
+        return reply(429, { error: "Chờ một nhịp nhé" });
+      next.set(id, Date.now() + actionCooldownMs(a.kind));
+      await update(id, a);
+    } else if (path !== "/api/me") return reply(404, {});
+    reply(200, { id });
+  } catch (err) {
+    if (err.code) console.error(err);
+    reply(400, { error: err.code ? "Lỗi lưu dữ liệu" : err.message });
+  }
+});
+
+server.on("upgrade", (req, socket, head) => {
+  const reject = (statusLine = "400 Bad Request") => {
+    try {
+      socket.write(`HTTP/1.1 ${statusLine}\r\nConnection: close\r\n\r\n`);
+    } catch {}
+    socket.destroy();
+  };
+
+  try {
+    const url = (req.url || "").split("?")[0];
+    if (url !== base + "/api/ws") return reject("404 Not Found");
+    if (
+      req.headers.upgrade?.toLowerCase() !== "websocket" ||
+      !req.headers["sec-websocket-key"]
+    ) {
+      return reject("400 Bad Request");
+    }
+    if (req.headers["sec-fetch-site"] === "cross-site") {
+      return reject("403 Forbidden");
+    }
+    if (req.headers.origin) {
+      let originHost = "";
+      try {
+        originHost = new URL(req.headers.origin).host;
+      } catch {
+        return reject("403 Forbidden");
+      }
+      if (req.headers.host && originHost !== req.headers.host) {
+        return reject("403 Forbidden");
+      }
+    }
+
+    const { key, session } = getSessionFromCookie(req);
+    if (!session || session.until < Date.now()) {
+      return reject("401 Unauthorized");
+    }
+
+    const accept = createHash("sha1")
+      .update(req.headers["sec-websocket-key"].trim() + WS_GUID)
+      .digest("base64");
+
+    socket.setNoDelay(true);
+    socket.setKeepAlive(true, 30000);
+    socket.write(
+      "HTTP/1.1 101 Switching Protocols\r\n" +
+        "Upgrade: websocket\r\n" +
+        "Connection: Upgrade\r\n" +
+        `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
+
+    const client = {
+      key,
+      rev: 0,
+      lastView: null,
+      lastOnline: null,
+      alive: true,
+    };
+    wsClients.set(socket, client);
+    disconnectedAt.delete(session.id);
+
+    const cleanup = () => {
+      if (!wsClients.delete(socket)) return;
+      if (!isOnline(session.id)) disconnectedAt.set(session.id, Date.now());
+      if (state) broadcast(state);
+    };
+    socket.on("close", cleanup);
+    socket.on("error", cleanup);
+
+    // Send initial full snapshot to this socket & notify peers of online list change
+    if (state) {
+      sendWsState(socket, client, state, onlineIds(), true);
+      broadcast(state);
+    }
+
+    let buf = head && head.length ? Buffer.from(head) : Buffer.alloc(0);
+    let fragments = [];
+    let fragLen = 0;
+
+    const handleWsMessage = async (rawText) => {
+      let msg;
+      try {
+        msg = JSON.parse(rawText);
+      } catch {
         return;
       }
-      if (
-        req.method !== "POST" ||
-        req.headers["content-type"] !== "application/json" ||
-        req.headers["sec-fetch-site"] === "cross-site"
-      )
-        return reply(403, {});
-      const auth = req.headers.authorization;
-      const limit = path === "/api/admin" && admin?.valid(auth) ? 32000 : 1024;
-      let body = "";
-      req.setEncoding("utf8");
-      for await (const chunk of req) {
-        body += chunk;
-        if (body.length > limit) return reply(413, {});
+      if (!msg || typeof msg !== "object") return;
+      const curSession = sessions.get(key);
+      if (!curSession || curSession.until < Date.now()) {
+        wsClients.delete(socket);
+        closeWs(socket);
+        return;
       }
-      const a = JSON.parse(body);
-      if (!a || typeof a !== "object") return reply(400, {});
-      if (path === "/api/lobby")
-        return reply(200, {
-          profiles: admin?.profiles(),
-          phase: admin ? phase(state) : "open",
-          trial: !!state?.trial,
-        });
-      if (path === "/api/admin") {
-        if (!admin)
-          return reply(404, { error: "Chưa cấu hình quản trị SQLite" });
-        if (a.op === "login") return reply(200, admin.login(a.key));
-        if (!admin.valid(auth))
-          return reply(401, { error: "Đăng nhập lại để quản trị" });
-        if (a.op === "logout") {
-          admin.logout();
-          return reply(200, {});
+      if (msg.type === "ping") {
+        sendWsJson(socket, { type: "pong", t: msg.t, time: Date.now() });
+        return;
+      }
+      if (msg.type === "sync") {
+        if (state) sendWsState(socket, client, state, onlineIds(), true);
+        return;
+      }
+      if (msg.type === "act" && msg.action && typeof msg.action === "object") {
+        const uid = curSession.id;
+        const reqId = msg.reqId;
+        const a = msg.action;
+        const now = Date.now();
+        if (next.get(uid) > now) {
+          sendWsJson(socket, {
+            type: "err",
+            reqId,
+            rev: stateRev,
+            error: "Chờ một nhịp nhé",
+          });
+          return;
         }
-        if (a.op !== "status" && a.op !== "online")
-          await update(undefined, undefined, a);
-        const online = [...streams.values()]
-          .map((k) => sessions.get(k)?.id)
-          .filter(Number.isInteger);
-        if (a.op === "online")
-          return reply(200, { online: [...new Set(online)] });
-        return reply(200, admin.status(state, online));
-      }
-      if (path === "/api/login") {
-        const id = a.id;
-        if (!Number.isInteger(id) || !names[id]) return reply(400, {});
-        const limit = attempts.get(id) ?? {
-          count: 0,
-          until: Date.now() + 60000,
-        };
-        attempts.set(id, limit);
-        if (++limit.count > 6)
-          return reply(429, { error: "Thử lại sau một phút" });
-        if (admin ? !admin.match(id, a.pin) : pins[id] !== a.pin)
-          return reply(401, { error: "Sai mã PIN" });
-        attempts.delete(id);
-        disconnectedAt.delete(id);
-        await update(id);
-        if (state && !state.paused && !state.closed && state.players[id]?.auto) {
-          await update(id, { kind: "auto", on: false }).catch(() => {});
+        next.set(uid, now + actionCooldownMs(a.kind));
+        try {
+          await update(uid, a, undefined, { socket, reqId });
+        } catch (err) {
+          if (err.code) console.error(err);
+          sendWsJson(socket, {
+            type: "err",
+            reqId,
+            rev: stateRev,
+            error: err.code ? "Lỗi lưu dữ liệu" : err.message,
+          });
         }
-        const token = randomBytes(32).toString("hex");
-        sessions.set(hash(token), { id, until: Date.now() + 7 * 86400000 });
-        res.setHeader(
-          "Set-Cookie",
-          "family=" +
-            token +
-            "; HttpOnly; SameSite=Strict; Path=" +
-            (base || "/") +
-            "; Max-Age=604800" +
-            (production ? "; Secure" : ""),
-        );
-        return reply(200, { id });
       }
-      if (path === "/api/me" && (!session || session.until < Date.now()))
-        return reply(200, { id: null });
-      if (!session || session.until < Date.now())
-        return reply(401, { error: "Vui lòng đăng nhập lại" });
-      const { id } = session;
-      if (path === "/api/logout") {
-        sessions.delete(key);
-        for (const [r, k] of streams) if (k === key) r.end();
-      } else if (path === "/api/action") {
-        if (next.get(id) > Date.now())
-          return reply(429, { error: "Chờ một nhịp nhé" });
-        next.set(id, Date.now() + (a.kind === "roll" ? 850 : 150));
-        await update(id, a);
-      } else if (path !== "/api/me") return reply(404, {});
-      reply(200, { id });
-    } catch (err) {
-      if (err.code) console.error(err);
-      reply(400, { error: err.code ? "Lỗi lưu dữ liệu" : err.message });
-    }
-  })
-  .listen(
-    Number(env.PORT || 5180),
-    env.HOST || (production ? "0.0.0.0" : "127.0.0.1"),
-    () => console.log("Đại Gia Đình · " + (env.PORT || 5180)),
-  );
+    };
+
+    const parseBuffer = () => {
+      while (buf.length >= 2) {
+        const b0 = buf[0];
+        const b1 = buf[1];
+        const fin = (b0 & 0x80) !== 0;
+        if ((b0 & 0x70) !== 0) {
+          socket.destroy();
+          return;
+        }
+        const opcode = b0 & 0x0f;
+        const masked = (b1 & 0x80) !== 0;
+        if (!masked) {
+          socket.destroy();
+          return;
+        }
+        let len = b1 & 0x7f;
+        let offset = 2;
+        if (len === 126) {
+          if (buf.length < 4) return;
+          len = buf.readUInt16BE(2);
+          offset = 4;
+        } else if (len === 127) {
+          if (buf.length < 10) return;
+          const big = buf.readBigUInt64BE(2);
+          if (big > 8192n) {
+            socket.destroy();
+            return;
+          }
+          len = Number(big);
+          offset = 10;
+        }
+        if (len > 8192 || fragLen + len > 8192) {
+          socket.destroy();
+          return;
+        }
+        if (buf.length < offset + 4 + len) return;
+
+        const mask = buf.subarray(offset, offset + 4);
+        const src = buf.subarray(offset + 4, offset + 4 + len);
+        const data = Buffer.allocUnsafe(len);
+        for (let i = 0; i < len; i++) data[i] = src[i] ^ mask[i & 3];
+        buf = buf.subarray(offset + 4 + len);
+        client.alive = true;
+
+        if (opcode === 0x8) {
+          closeWs(socket);
+          return;
+        }
+        if (opcode === 0x9) {
+          if (data.length <= 125 && !socket.destroyed && socket.writable) {
+            socket.write(encodeWsFrame(0xa, data));
+          }
+          continue;
+        }
+        if (opcode === 0xa) {
+          continue;
+        }
+        if (opcode === 0x1 || opcode === 0x0) {
+          if (opcode === 0x1 && fin && fragments.length === 0) {
+            handleWsMessage(data.toString("utf8"));
+          } else {
+            fragments.push(data);
+            fragLen += len;
+            if (fin) {
+              const full = Buffer.concat(fragments, fragLen).toString("utf8");
+              fragments = [];
+              fragLen = 0;
+              handleWsMessage(full);
+            }
+          }
+        } else {
+          socket.destroy();
+          return;
+        }
+      }
+    };
+
+    socket.on("data", (chunk) => {
+      buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+      parseBuffer();
+    });
+    if (buf.length) parseBuffer();
+  } catch {
+    reject("500 Internal Server Error");
+  }
+});
+
+server.listen(
+  Number(env.PORT || 5180),
+  env.HOST || (production ? "0.0.0.0" : "127.0.0.1"),
+  () => console.log("Đại Gia Đình · " + (env.PORT || 5180)),
+);

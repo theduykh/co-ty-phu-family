@@ -33,7 +33,9 @@ import {
   FEED_REACTIONS,
   computeTitles,
   PROJECT_TEMPLATES,
+  act,
 } from "./game.js";
+import { applyPatch } from "./protocol.js";
 import Admin from "./Admin.jsx";
 import Board, { DICE_MS, travel } from "./Board.jsx";
 import { Avatar, LookModal } from "./avatars.jsx";
@@ -254,6 +256,27 @@ async function api(path, data = {}) {
   if (!r.ok) throw Error(j.error || "Mất kết nối");
   return path === "lobby" ? j : j.id;
 }
+function projectOptimistic(baseState, uid, pending, serverNow) {
+  if (!baseState || !pending.length) return baseState;
+  const det = pending.filter((it) => it.action.kind !== "roll");
+  if (!det.length) return baseState;
+  const draft = structuredClone(baseState);
+  const savedSeq = draft.seq;
+  for (const it of det) {
+    try {
+      const prevFeed = draft.feed;
+      act(draft, uid, it.action, serverNow);
+      if (it.action.kind !== "react_feed") {
+        draft.feed = prevFeed;
+        draft.seq = savedSeq;
+      }
+    } catch {
+      // Ignore if superseded by newer authoritative state
+    }
+  }
+  return draft;
+}
+
 function App() {
   const [lobby, setLobby] = useState({});
   const [busts, setBusts] = useState(null);
@@ -293,33 +316,284 @@ function App() {
     [online, setOnline] = useState([]),
     [live, status] = useState(false),
     [offset, clock] = useState(0);
+  const confirmedRef = useRef(null);
+  const revRef = useRef(0);
+  const onlineRef = useRef([]);
+  const offsetRef = useRef(0);
+  const wsRef = useRef(null);
+  const pendingRef = useRef([]);
+  const reqSeqRef = useRef(0);
+
+  const projectAndSync = useCallback((uid) => {
+    const baseState = confirmedRef.current;
+    if (!baseState) return;
+    if (typeof window !== "undefined" && window.gameStream) {
+      window.lastFrame = {
+        s: baseState,
+        online: onlineRef.current,
+        time: Date.now() + offsetRef.current,
+      };
+    }
+    const projected = projectOptimistic(
+      baseState,
+      uid,
+      pendingRef.current,
+      Date.now() + offsetRef.current,
+    );
+    sync(projected);
+  }, []);
+
   useEffect(() => {
     api("me")
       .then(login)
       .catch(() => {});
   }, []);
+
   useEffect(() => {
     if (id === null) return;
-    const es = new EventSource(import.meta.env.BASE_URL + "api/events");
-    es.onmessage = (e) => {
-      const j = JSON.parse(e.data);
-      sync(j.s);
-      if (Array.isArray(j.online)) setOnline(j.online);
-      clock(j.time - Date.now());
-      status(true);
+    let disposed = false;
+    let retryTimer = null;
+    let retryCount = 0;
+    let fallbackEs = null;
+
+    const clearPending = (err) => {
+      const items = pendingRef.current.splice(0);
+      for (const it of items) {
+        clearTimeout(it.timer);
+        if (err) it.reject(err);
+      }
     };
-    es.onerror = () => {
-      status(false);
+
+    const verifySession = () => {
       api("me")
         .then((active) => {
-          if (active !== id) location.reload();
+          if (!disposed && active !== id) location.reload();
         })
         .catch((e) => {
-          if (e.message.includes("đăng nhập")) location.reload();
+          if (!disposed && e.message.includes("đăng nhập")) location.reload();
         });
     };
-    return () => es.close();
-  }, [id]);
+
+    const startSseFallback = () => {
+      if (disposed || fallbackEs) return;
+      const es = new EventSource(import.meta.env.BASE_URL + "api/events");
+      fallbackEs = es;
+      es.onmessage = (e) => {
+        const j = JSON.parse(e.data);
+        confirmedRef.current = j.s;
+        if (Array.isArray(j.online)) {
+          onlineRef.current = j.online;
+          setOnline(j.online);
+        }
+        if (typeof j.time === "number") {
+          offsetRef.current = j.time - Date.now();
+          clock(offsetRef.current);
+        }
+        status(true);
+        projectAndSync(id);
+      };
+      es.onerror = () => {
+        status(false);
+        verifySession();
+      };
+    };
+
+    const connectWs = () => {
+      if (disposed) return;
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      const proto = location.protocol === "https:" ? "wss://" : "ws://";
+      const ws = new WebSocket(
+        proto + location.host + import.meta.env.BASE_URL + "api/ws",
+      );
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        retryCount = 0;
+        if (fallbackEs) {
+          fallbackEs.close();
+          fallbackEs = null;
+        }
+      };
+
+      ws.onmessage = (e) => {
+        let j;
+        try {
+          j = JSON.parse(e.data);
+        } catch {
+          return;
+        }
+        if (!j || typeof j !== "object") return;
+
+        if (j.type === "pong") {
+          if (typeof j.time === "number") {
+            offsetRef.current = j.time - Date.now();
+            clock(offsetRef.current);
+          }
+          return;
+        }
+
+        if (j.type === "err") {
+          const idx = pendingRef.current.findIndex(
+            (it) => it.reqId === j.reqId,
+          );
+          if (idx >= 0) {
+            const [failed] = pendingRef.current.splice(idx, 1);
+            clearTimeout(failed.timer);
+            projectAndSync(id);
+            failed.reject(new Error(j.error || "Thao tác không hợp lệ"));
+          }
+          return;
+        }
+
+        const acked = [];
+        if (j.ackId !== undefined) {
+          const remain = [];
+          for (const it of pendingRef.current) {
+            if (it.reqId <= j.ackId) {
+              clearTimeout(it.timer);
+              acked.push(it);
+            } else {
+              remain.push(it);
+            }
+          }
+          pendingRef.current = remain;
+        }
+
+        if (j.type === "full" || (!j.type && j.s)) {
+          confirmedRef.current = j.s;
+          revRef.current = j.rev ?? revRef.current + 1;
+          if (Array.isArray(j.online)) {
+            onlineRef.current = j.online;
+            setOnline(j.online);
+          }
+          if (typeof j.time === "number") {
+            offsetRef.current = j.time - Date.now();
+            clock(offsetRef.current);
+          }
+          status(true);
+          projectAndSync(id);
+        } else if (j.type === "delta") {
+          if (!confirmedRef.current || j.baseRev !== revRef.current) {
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ type: "sync" }));
+            }
+            for (const it of acked) it.resolve();
+            return;
+          }
+          if (j.patch) {
+            confirmedRef.current = applyPatch(confirmedRef.current, j.patch);
+          }
+          revRef.current = j.rev;
+          if (Array.isArray(j.online)) {
+            onlineRef.current = j.online;
+            setOnline(j.online);
+          }
+          if (typeof j.time === "number") {
+            offsetRef.current = j.time - Date.now();
+            clock(offsetRef.current);
+          }
+          status(true);
+          projectAndSync(id);
+        }
+
+        for (const it of acked) it.resolve();
+      };
+
+      ws.onclose = (ev) => {
+        if (wsRef.current === ws) wsRef.current = null;
+        if (disposed || ws._testClosed || ev?.code === 4000) return;
+        status(false);
+        clearPending(new Error("Đang kết nối lại…"));
+        projectAndSync(id);
+        verifySession();
+        retryCount++;
+        if (retryCount >= 4 && !fallbackEs) {
+          startSseFallback();
+        }
+        const delay = Math.min(2500, 180 * Math.pow(1.8, retryCount - 1));
+        retryTimer = setTimeout(connectWs, delay);
+      };
+
+      ws.onerror = () => {
+        // Handled cleanly in onclose
+      };
+    };
+
+    connectWs();
+
+    const onWake = () => {
+      if (document.hidden || disposed) return;
+      const cur = wsRef.current;
+      if (cur && cur._testClosed) return;
+      if (!cur || cur.readyState > WebSocket.OPEN) {
+        retryCount = 0;
+        connectWs();
+      } else if (cur.readyState === WebSocket.OPEN) {
+        cur.send(JSON.stringify({ type: "ping", t: Date.now() }));
+      }
+    };
+    document.addEventListener("visibilitychange", onWake);
+    window.addEventListener("online", onWake);
+
+    return () => {
+      disposed = true;
+      document.removeEventListener("visibilitychange", onWake);
+      window.removeEventListener("online", onWake);
+      if (retryTimer) clearTimeout(retryTimer);
+      clearPending();
+      if (fallbackEs) fallbackEs.close();
+      if (wsRef.current) wsRef.current.close();
+      wsRef.current = null;
+    };
+  }, [id, projectAndSync]);
+
+  const sendAction = useCallback(
+    (a) => {
+      const isRoll = a.kind === "roll";
+      const curBase = confirmedRef.current;
+      if (!isRoll && curBase) {
+        // Local validation & 0ms optimistic projection
+        const nowEst = Date.now() + offsetRef.current;
+        const preview = projectOptimistic(
+          curBase,
+          id,
+          pendingRef.current,
+          nowEst,
+        );
+        const checkClone = structuredClone(preview);
+        act(checkClone, id, a, nowEst);
+      }
+
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        return new Promise((resolve, reject) => {
+          const reqId = ++reqSeqRef.current;
+          const timer = setTimeout(() => {
+            const idx = pendingRef.current.findIndex(
+              (it) => it.reqId === reqId,
+            );
+            if (idx >= 0) {
+              pendingRef.current.splice(idx, 1);
+              projectAndSync(id);
+              reject(new Error("Kết nối chậm, hãy thử lại"));
+            }
+          }, 6000);
+          pendingRef.current.push({ reqId, action: a, resolve, reject, timer });
+          if (!isRoll) {
+            projectAndSync(id);
+          }
+          ws.send(JSON.stringify({ type: "act", reqId, action: a }));
+        });
+      }
+
+      return api("action", a);
+    },
+    [id, projectAndSync],
+  );
+
   if (id !== null)
     return s ? (
       <Play
@@ -332,6 +606,7 @@ function App() {
           busts,
           setBusts,
           profiles: lobby.profiles,
+          sendAction,
         }}
       />
     ) : (
@@ -638,7 +913,17 @@ function ReportCard({ report, onClose, ackLabel = "Đã hiểu" }) {
     </div>
   );
 }
-function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
+function Play({
+  s,
+  id,
+  online = [],
+  live,
+  offset,
+  busts,
+  setBusts,
+  profiles,
+  sendAction,
+}) {
   const p = s.players[id],
     [tab, show] = useState(0),
     [selected, pick] = useState(null),
@@ -1110,20 +1395,23 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
     left = Math.max(0, Math.ceil((s.end - (s.paused || now + offset)) / 1000)),
     disabled = !!s.paused || !left || !live || busy || walking || step !== p.pos;
   async function run(a) {
-    lock(true);
     warn("");
-    if (a.kind === "roll") {
+    const isRoll = a.kind === "roll";
+    if (isRoll) {
+      lock(true);
       setRollingNow(true);
       playDice();
+      pick(null);
     }
     try {
-      await api("action", a);
-      if (a.kind === "roll") pick(null);
+      await (sendAction ? sendAction(a) : api("action", a));
     } catch (e) {
       warn(e.message);
     } finally {
-      if (a.kind === "roll") setTimeout(() => setRollingNow(false), DICE_MS);
-      setTimeout(() => lock(false), a.kind === "roll" ? DICE_MS : 170);
+      if (isRoll) {
+        setTimeout(() => setRollingNow(false), DICE_MS);
+        lock(false);
+      }
     }
   }
   const runRef = useRef(null);

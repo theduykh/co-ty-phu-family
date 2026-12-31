@@ -35,13 +35,15 @@ try {
     if (!i)
       await page.addInitScript(() => {
         // Replay synthetic map states in this tab only, without server writes.
-        window.EventSource = class extends EventSource {
+        const NativeWS = window.WebSocket;
+        window.WebSocket = class extends NativeWS {
           constructor(...args) {
             super(...args);
             window.gameStream = this;
-            this.addEventListener("message", (e) => {
-              window.lastFrame = JSON.parse(e.data);
-            });
+          }
+          close(code, reason) {
+            this._testClosed = true;
+            super.close(code, reason);
           }
         };
       });

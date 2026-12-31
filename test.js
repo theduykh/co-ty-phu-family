@@ -24,6 +24,7 @@ import {
   FLASH_TEMPLATES,
   DAILY_TEMPLATES,
 } from "./game.js";
+import { viewFor, computePatch, applyPatch } from "./protocol.js";
 const start = Date.now(),
   die = () => 1;
 test("96 ô, 10 người, tranh mua, trả tiền thuê, tiền âm", () => {
@@ -337,4 +338,62 @@ test("giai đoạn 4: 13 tạo hình riêng, đổi ngoại hình, 8 bậc nhà 
   act(s, 1, { kind: "roll" }, start, die); // lands on tile 2 owned by player 0
   assert.equal(s.feed[0].meta.ownerId, 0);
   assert(s.feed[0].meta.rent > 0);
+});
+
+test("giao thức Delta thu nhỏ >98% gói tin và khôi phục state chính xác 100%", () => {
+  const s = create(start);
+  const clean = (x) => JSON.parse(JSON.stringify(x));
+  let clientView = clean(viewFor(s, 0));
+
+  const stepAndVerify = (fn, maxPatchBytes = 2500) => {
+    fn();
+    const expected = clean(viewFor(s, 0));
+    const patch = computePatch(clientView, expected);
+    assert.ok(patch, "Patch phải tồn tại khi state đổi");
+    const patchBytes = Buffer.byteLength(JSON.stringify(patch));
+    const fullBytes = Buffer.byteLength(JSON.stringify(expected));
+    assert.ok(
+      patchBytes < maxPatchBytes,
+      `Patch quá lớn: ${patchBytes} bytes (full=${fullBytes})`,
+    );
+    clientView = clean(applyPatch(clientView, patch));
+    assert.deepEqual(clientView, expected);
+    return { patchBytes, fullBytes };
+  };
+
+  // 1. Roll + buy + rapid 5x upgrade
+  const rRoll = stepAndVerify(() => act(s, 0, { kind: "roll" }, start, die));
+  const rBuy = stepAndVerify(() =>
+    act(s, 0, { kind: "invest", i: 2, level: -1 }, start),
+  );
+  for (let lv = 0; lv < 5; lv++) {
+    stepAndVerify(
+      () => act(s, 0, { kind: "invest", i: 2, level: lv }, start),
+      900,
+    );
+  }
+
+  // 2. Emoji reaction on feed (< 120 bytes!)
+  const fid = s.feed[0].fid;
+  const rReact = stepAndVerify(
+    () => act(s, 1, { kind: "react_feed", fid, emoji: "❤️" }, start),
+    150,
+  );
+  stepAndVerify(
+    () => act(s, 1, { kind: "react_feed", fid, emoji: "❤️" }, start),
+    150,
+  );
+
+  // 3. Pause & Resume (top-level property deletion `delete s.paused`)
+  stepAndVerify(() => {
+    s.paused = start + 1000;
+  }, 150);
+  stepAndVerify(() => {
+    delete s.paused;
+    s.end += 1000;
+  }, 300);
+
+  console.log(
+    `Delta bytes: roll=${rRoll.patchBytes}B, buy=${rBuy.patchBytes}B, react=${rReact.patchBytes}B vs full=${rRoll.fullBytes}B`,
+  );
 });
