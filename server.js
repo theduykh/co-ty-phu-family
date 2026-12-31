@@ -76,7 +76,16 @@ function isOnline(id) {
   }
   return false;
 }
+function onlineIds() {
+  const set = new Set();
+  for (const key of streams.values()) {
+    const uid = sessions.get(key)?.id;
+    if (Number.isInteger(uid)) set.add(uid);
+  }
+  return [...set];
+}
 function send(res, s) {
+  if (!s) return;
   const id = sessions.get(streams.get(res))?.id;
   if (id === undefined || res.writableNeedDrain) return res.end();
   const players = s.players.map((p) =>
@@ -85,17 +94,23 @@ function send(res, s) {
       : {
           id: p.id,
           name: p.name,
+          look: p.look,
           cash: p.cash,
           pos: p.pos,
           rolls: p.rolls,
           auto: p.auto,
           dice: p.dice,
           stats: p.stats,
+          buffs: p.buffs,
         },
   );
   res.write(
     "data: " +
-      JSON.stringify({ s: { ...s, players }, time: Date.now() }) +
+      JSON.stringify({
+        s: { ...s, players },
+        online: onlineIds(),
+        time: Date.now(),
+      }) +
       "\n\n",
   );
 }
@@ -229,8 +244,13 @@ http
         res.on("close", () => {
           streams.delete(res);
           if (!isOnline(session.id)) disconnectedAt.set(session.id, Date.now());
+          if (state) for (const [r] of streams) send(r, state);
         });
-        send(res, state);
+        if (state) {
+          for (const [r] of streams) send(r, state);
+        } else {
+          send(res, state);
+        }
         return;
       }
       if (

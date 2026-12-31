@@ -10,11 +10,13 @@ if [ ! -e .env ]; then
   python3 - <<'PY'
 import secrets
 with open('.env', 'x') as f:
-    print('PINS=' + ','.join(map(str, secrets.SystemRandom().sample(range(100000,1000000),10))), file=f)
+    print('PINS=' + ','.join(map(str, secrets.SystemRandom().sample(range(100000,1000000),13))), file=f)
 PY
 fi
 if ! grep -q '^ADMIN_KEY=' .env; then
   python3 -c 'import secrets; print("ADMIN_KEY="+secrets.token_urlsafe(24))' >> .env
 fi
 docker-compose config -q
-docker-compose up -d --build game
+docker-compose build game
+docker-compose rm -sf game || true
+docker-compose up -d game

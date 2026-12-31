@@ -4,7 +4,14 @@ import {
   timingSafeEqual,
   createHash,
 } from "node:crypto";
-import { names, create, defaults, advance, total } from "./game.js";
+import {
+  names,
+  create,
+  defaults,
+  advance,
+  total,
+  normalizeLook,
+} from "./game.js";
 
 export function phase(s, now = Date.now()) {
   return !s
@@ -75,7 +82,11 @@ export function controls(db, secret, pins) {
     return { token };
   }
   const profiles = () =>
-    cfg.profiles.map(({ name, photo }) => ({ name, photo }));
+    cfg.profiles.map(({ name, photo, look }, i) => ({
+      name,
+      photo,
+      look: normalizeLook(look, i),
+    }));
   function status(s, online) {
     return {
       profiles: profiles(),
@@ -153,6 +164,9 @@ export function controls(db, secret, pins) {
               "Ảnh không hợp lệ",
             );
             p.photo = a.photo;
+          }
+          if (a.look !== undefined) {
+            p.look = normalizeLook(a.look, a.id);
           }
           if (a.pin) {
             check(
@@ -259,7 +273,10 @@ export function controls(db, secret, pins) {
           throw Error("Lệnh không hợp lệ");
       }
       for (const game of [s, c.main])
-        game?.players.forEach((p, i) => (p.name = c.profiles[i].name));
+        game?.players.forEach((p, i) => {
+          p.name = c.profiles[i].name;
+          if (c.profiles[i].look) p.look = normalizeLook(c.profiles[i].look, i);
+        });
       c.version++;
       get("INSERT OR REPLACE INTO management VALUES(1,?)").run(
         JSON.stringify(c),

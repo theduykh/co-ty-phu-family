@@ -17,6 +17,9 @@ import {
   MAX_STAMINA,
   computeTitles,
   PROJECT_TEMPLATES,
+  DEFAULT_LOOKS,
+  normalizeLook,
+  houseTier,
 } from "./game.js";
 const start = Date.now(),
   die = () => 1;
@@ -242,4 +245,49 @@ test("giai đoạn 3: bảng tin cảm xúc, tặng quà, chợ đất, dự án
   assert.equal(titles.length, 9);
   assert.equal(titles.find((t) => t.id === "generous").winnerId, 3);
   assert.equal(titles.find((t) => t.id === "landlord").winnerId, 2);
+});
+test("giai đoạn 4: 13 tạo hình riêng, đổi ngoại hình, 8 bậc nhà và metadata hoạt cảnh bản đồ", () => {
+  const s = create(start);
+  assert.equal(DEFAULT_LOOKS.length, 13);
+  const uniquePresetKeys = new Set(
+    s.players.map((p) => `${p.look.body}:${p.look.hair}:${p.look.hat}:${p.look.acc}`),
+  );
+  assert.equal(uniquePresetKeys.size, 13);
+
+  // Player customizes look & invalid values fall back safely
+  act(
+    s,
+    0,
+    {
+      kind: "set_look",
+      look: { body: "tall", hat: "crown", hair: "wavy", acc: "invalid_acc" },
+    },
+    start,
+  );
+  assert.equal(s.players[0].look.hat, "crown");
+  assert.equal(s.players[0].look.hair, "wavy");
+  assert.equal(s.players[0].look.acc, DEFAULT_LOOKS[0].acc);
+  assert.deepEqual(normalizeLook(null, 12), DEFAULT_LOOKS[12]);
+
+  // 8 visual building tiers from level 0 to 100
+  assert.equal(houseTier(0), 0);
+  assert.equal(houseTier(1), 1);
+  assert.equal(houseTier(8), 2);
+  assert.equal(houseTier(20), 3);
+  assert.equal(houseTier(35), 4);
+  assert.equal(houseTier(60), 5);
+  assert.equal(houseTier(85), 6);
+  assert.equal(houseTier(100), 7);
+
+  // Feed metadata captures roll path, investment & rent transfer for live map choreography
+  act(s, 0, { kind: "roll" }, start, die); // 0 -> 2
+  assert.deepEqual(s.feed[0].meta.dice, [1, 1]);
+  assert.equal(s.feed[0].meta.from, 0);
+  assert.equal(s.feed[0].meta.to, 2);
+  act(s, 0, { kind: "invest", i: 2, level: -1 }, start);
+  assert.equal(s.feed[0].meta.bought, true);
+  assert.equal(s.feed[0].meta.lotIdx, 2);
+  act(s, 1, { kind: "roll" }, start, die); // lands on tile 2 owned by player 0
+  assert.equal(s.feed[0].meta.ownerId, 0);
+  assert(s.feed[0].meta.rent > 0);
 });

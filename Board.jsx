@@ -3,21 +3,46 @@ import React, {
   useState,
   useEffect,
   useLayoutEffect,
+  useMemo,
   memo,
 } from "react";
-import { tiles, colors } from "./game.js";
-import { paint, rivers } from "./delta.js";
-import { loadModels } from "./terrain.js";
+import { tiles, colors, houseTier } from "./game.js";
+import { paint, rivers, PROJECT_SITES } from "./delta.js";
+import { loadModels, loadCharacters, looksSignature } from "./terrain.js";
+import { ChibiSvg } from "./avatars.jsx";
+
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const home = 2.45;
-const Boats = memo(function Boats({ image }) {
+const moneyShort = (n) =>
+  Math.abs(n) >= 1000000
+    ? (n / 1000000).toFixed(1).replace(".0", "") + "M"
+    : Math.abs(n) >= 1000
+      ? Math.round(n / 1000) + "k"
+      : String(n);
+
+function vnAutoMood() {
+  const hr = Number(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Ho_Chi_Minh",
+      hour: "2-digit",
+      hour12: false,
+    }).format(new Date()),
+  );
+  if (hr >= 6 && hr < 17) return "day";
+  if (hr >= 17 && hr < 19) return "dusk";
+  return "night";
+}
+
+const Boats = memo(function Boats({ boats, fallbackSvg }) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  return rivers.slice(0, 3).map(([path], i) =>
-    [0, 1, 2, 3, 4].map((j) => {
-      const duration = 86 + i * 7,
-        phase = (j + 0.3 + i * 0.21) / 5;
+  return rivers.slice(0, 4).map(([path], i) =>
+    [0, 1, 2, 3].map((j) => {
+      const duration = 82 + i * 9 + (j % 2) * 6,
+        phase = (j + 0.25 + i * 0.19) / 4;
+      const img = boats?.[(i + j) % boats.length];
+      if (!img && !fallbackSvg) return null;
       return (
-        <g key={j}>
+        <g key={i + "-" + j}>
           <animateMotion
             dur={duration + "s"}
             path={path}
@@ -32,19 +57,157 @@ const Boats = memo(function Boats({ image }) {
               : {})}
           />
           <path
-            d="M-6 0l-13 -3m13 4l-12 1"
+            d="M-5 0l-13 -3.2m13 4.2l-12 1.4"
             fill="none"
             stroke="#d9fff5"
-            strokeWidth=".7"
+            strokeWidth=".75"
+            opacity="0.85"
           />
-          <ellipse cx="1" cy="1" rx="9" ry="3" fill="#105b6666" />
-          <image href={image} x="-14" y="-19" width="28" height="28" />
+          <ellipse cx="1" cy="1.2" rx="8.8" ry="2.9" fill="#0d525c59" />
+          {img ? (
+            <image href={img} x="-14" y="-19" width="28" height="28" />
+          ) : (
+            <g aria-hidden="true">
+              <path d="M-8 0 Q0 3.5 9 0 L6 -2.6 H-6 Z" fill="#8c4a23" />
+              <ellipse cx="0" cy="-1.8" rx="4.2" ry="2" fill="#e6b86a" />
+            </g>
+          )}
         </g>
       );
     }),
   );
 });
-const Markers = memo(function Markers({ s, wide }) {
+
+const WaterAndSkyLife = memo(function WaterAndSkyLife({ night }) {
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return (
+    <g className="ambientWorld" aria-hidden="true">
+      {/* Coastal East Sea surf foam waves */}
+      {[
+        "M638 242 Q658 278 646 322",
+        "M586 334 Q560 356 530 374",
+        "M552 392 Q536 420 492 426",
+        "M516 476 Q538 520 502 562",
+        "M430 518 Q462 552 486 566",
+      ].map((d, idx) => (
+        <path
+          key={idx}
+          d={d}
+          className="seaSurf"
+          style={{ animationDelay: idx * -1.1 + "s" }}
+          fill="none"
+          stroke="#ffffffcc"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          strokeDasharray="7 6"
+        />
+      ))}
+
+      {/* River sunlit sparkles */}
+      {[
+        [155, 124],
+        [248, 198],
+        [334, 152],
+        [415, 282],
+        [482, 186],
+        [554, 232],
+        [308, 344],
+        [454, 355],
+      ].map(([sx, sy], idx) => (
+        <ellipse
+          key={idx}
+          cx={sx}
+          cy={sy}
+          rx="5.5"
+          ry="1.1"
+          fill={night ? "#ffe89e99" : "#ffffffb8"}
+          className="riverSpark"
+          style={{ animationDelay: idx * -0.7 + "s" }}
+        />
+      ))}
+
+      {/* Lighthouse beacons along Bình Đại - Ba Tri - Thạnh Phú coast */}
+      {[
+        [650, 288],
+        [542, 397],
+        [507, 538],
+      ].map(([lx, ly], idx) => (
+        <g key={idx} transform={`translate(${lx} ${ly})`}>
+          <circle
+            r={night ? "8" : "4"}
+            fill={night ? "#ffe16955" : "#ffe16928"}
+            className="beaconGlow"
+          />
+          {night && (
+            <path
+              d="M0 0 L26 -9 L26 9 Z"
+              fill="#ffe98530"
+              className="beaconBeam"
+              style={{ animationDelay: idx * -1.6 + "s" }}
+            />
+          )}
+        </g>
+      ))}
+
+      {/* Soft drifting cloud shadows & white Mekong egrets */}
+      {!reduced && (
+        <>
+          {[
+            [80, 175, 46, 17, "54s", "0s"],
+            [280, 310, 56, 20, "68s", "-22s"],
+            [420, 145, 42, 15, "60s", "-37s"],
+          ].map(([cx, cy, rx, ry, dur, begin], idx) => (
+            <ellipse
+              key={idx}
+              cx={cx}
+              cy={cy}
+              rx={rx}
+              ry={ry}
+              fill={night ? "#06202a1c" : "#0d4a3e12"}
+            >
+              <animateTransform
+                attributeName="transform"
+                type="translate"
+                from="-160 -20"
+                to="240 35"
+                dur={dur}
+                begin={begin}
+                repeatCount="indefinite"
+              />
+            </ellipse>
+          ))}
+          <g opacity="0.82">
+            <animateTransform
+              attributeName="transform"
+              type="translate"
+              from="60 440"
+              to="610 150"
+              dur="44s"
+              repeatCount="indefinite"
+            />
+            {[
+              [0, 0],
+              [-7, 4],
+              [-5, -5],
+            ].map(([bx, by], idx) => (
+              <path
+                key={idx}
+                transform={`translate(${bx} ${by})`}
+                d="M-3.2 0.8 Q-1.5 -1.8 0 0.3 Q1.5 -1.8 3.2 0.8"
+                fill="none"
+                stroke="#fffef8"
+                strokeWidth="1.05"
+                strokeLinecap="round"
+              />
+            ))}
+          </g>
+        </>
+      )}
+    </g>
+  );
+});
+
+const Markers = memo(function Markers({ s, wide, night }) {
   return tiles.map((t) => {
     const d = s.lots[t.i],
       color = d
@@ -60,6 +223,9 @@ const Markers = memo(function Markers({ s, wide }) {
         transform={"translate(" + t.x + " " + t.y + ")"}
         data-tile={t.i}
       >
+        {night && d && d.level > 0 && (
+          <circle r="10.5" cy="-3" fill="#ffd96636" />
+        )}
         <circle r="6.8" cy="1.5" fill="#805431" />
         <circle r="6.6" fill={color} stroke="#fffef6" strokeWidth=".85" />
         {!wide && (
@@ -85,7 +251,45 @@ const Markers = memo(function Markers({ s, wide }) {
     );
   });
 });
-function Board({ s, id, pick, step, selected, profiles, faces }) {
+
+const AMBIENT_LINES = {
+  sea: ["🌊 Gió biển mát ghê!", "🦀 Ghé biển hóng gió!", "⛵ Sóng vỗ rì rào~"],
+  garden: ["🥥 Dừa ngọt mát lành!", "🌺 Hương hoa thơm quá!", "🍃 Mát rượi bóng dừa~"],
+  market: ["🛍️ Chợ quê nhộn nhịp!", "🍬 Mua kẹo dừa thôi!", "🏮 Phố chợ đông vui!"],
+  auto: ["🤖 Đang dạo Xứ Dừa~", "🧭 Đi tuần gom đất!", "🛵 Vi vu khắp tỉnh~"],
+  home: ["🏡 Đất nhà mình đây!", "✨ Chăm chút cơ ngơi!"],
+};
+
+function pickAmbientLine(player, tile, lot) {
+  if (lot && lot.id === player.id) {
+    return AMBIENT_LINES.home[player.rolls % AMBIENT_LINES.home.length];
+  }
+  const place = tile?.place || "";
+  if (place.includes("Biển") || place.includes("Cồn")) {
+    return AMBIENT_LINES.sea[(player.id + player.rolls) % AMBIENT_LINES.sea.length];
+  }
+  if (place.includes("Vườn") || place.includes("Cái Mơn")) {
+    return AMBIENT_LINES.garden[(player.id + player.rolls) % AMBIENT_LINES.garden.length];
+  }
+  if (place.includes("Chợ")) {
+    return AMBIENT_LINES.market[(player.id + player.rolls) % AMBIENT_LINES.market.length];
+  }
+  return AMBIENT_LINES.auto[(player.id + player.rolls) % AMBIENT_LINES.auto.length];
+}
+
+function Board({
+  s,
+  id,
+  pick,
+  step,
+  selected,
+  profiles,
+  online = [],
+  topIconByPlayer = {},
+  onBusts,
+  onInspectMember,
+  onMapFx,
+}) {
   const p = tiles[step],
     target = tiles[selected] ?? p;
   const area = useRef(),
@@ -94,11 +298,33 @@ function Board({ s, id, pick, step, selected, profiles, faces }) {
     start = useRef();
   const [size, resize] = useState({ w: 360, h: 400 }),
     [view, set] = useState({ x: target.x, y: target.y, z: home }),
-    [assets, ready] = useState(null);
+    [assets, ready] = useState(null),
+    [chars, setChars] = useState(null),
+    [moodPref, setMoodPref] = useState("auto");
+
+  // Peer step-by-step animated positions & live map choreography
+  const [peerPos, setPeerPos] = useState(() => s.players.map((pl) => pl.pos));
+  const [peerWalking, setPeerWalking] = useState({});
+  const [bubbles, setBubbles] = useState({});
+  const [flights, setFlights] = useState([]);
+  const [bursts, setBursts] = useState([]);
+  const lastFidRef = useRef(null);
+  const peerTimersRef = useRef({});
+  const peerPosRef = useRef(peerPos);
+  peerPosRef.current = peerPos;
+
   const { w, h } = size;
   const overview = Math.min(w / 825, h / 575);
   const wide = view.z < 1;
+  const activeMood = moodPref === "auto" ? vnAutoMood() : moodPref;
+  const isNight = activeMood === "night";
+  const isDusk = activeMood === "dusk";
+
   const focus = (t, z = home) => set({ x: t.x, y: t.y, z });
+  const looks = s.players.map((pl, idx) => pl.look ?? profiles?.[idx]?.look);
+  const lookSig = looksSignature(looks);
+  const onlineSet = useMemo(() => new Set(online), [online]);
+
   useLayoutEffect(() => {
     const ro = new ResizeObserver(([e]) =>
       resize({ w: e.contentRect.width, h: e.contentRect.height }),
@@ -106,24 +332,302 @@ function Board({ s, id, pick, step, selected, profiles, faces }) {
     ro.observe(area.current);
     return () => ro.disconnect();
   }, []);
+
   useEffect(() => {
     focus(target, wide ? home : view.z);
   }, [target]);
+
   useEffect(() => {
     let mounted = true;
-    loadModels(id).then((a) => {
-      if (mounted) ready(a);
+    loadModels(id, looks).then((a) => {
+      if (!mounted) return;
+      ready(a);
+      if (a?.chars) {
+        setChars(a.chars);
+        onBusts?.(a.chars.bust);
+      }
     });
     return () => {
       mounted = false;
     };
   }, [id]);
+
+  useEffect(() => {
+    let mounted = true;
+    loadCharacters(looks).then((c) => {
+      if (!mounted || !c) return;
+      setChars(c);
+      onBusts?.(c.bust);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [lookSig]);
+
   const lotsKey = s.lots
-    .map((l) => (l ? l.id + "-" + Math.min(2, Math.floor(l.level / 25)) : ""))
+    .map((l) => (l ? l.id + "-" + houseTier(l.level) : ""))
     .join(",");
   useEffect(() => {
-    if (assets) paint(canvas.current, s.lots, assets.sprite);
-  }, [assets, lotsKey]);
+    if (assets) paint(canvas.current, s.lots, assets.sprite, s.project);
+  }, [assets, lotsKey, s.project?.completed?.length, s.project?.current > 0]);
+
+  // Helper to show a speech/action bubble above any of the 13 members
+  const pushBubble = (pid, text, tone = "normal", ttl = 3800) => {
+    const key = Date.now() + "-" + Math.random();
+    setBubbles((prev) => ({
+      ...prev,
+      [pid]: { text, tone, key },
+    }));
+    setTimeout(() => {
+      setBubbles((prev) => {
+        if (prev[pid]?.key !== key) return prev;
+        const next = { ...prev };
+        delete next[pid];
+        return next;
+      });
+    }, ttl);
+  };
+
+  const pushBurst = (tileIdx, kind, label = "", ttl = 1800) => {
+    const tile = tiles[tileIdx];
+    if (!tile) return;
+    const bid = Date.now() + "-" + Math.random();
+    setBursts((prev) => [...prev.slice(-10), { bid, x: tile.x, y: tile.y, kind, label }]);
+    setTimeout(() => {
+      setBursts((prev) => prev.filter((b) => b.bid !== bid));
+    }, ttl);
+  };
+
+  const pushFlight = (fromXY, toXY, icon, label = "", ttl = 1250) => {
+    if (!fromXY || !toXY) return;
+    const flId = Date.now() + "-" + Math.random();
+    setFlights((prev) => [
+      ...prev.slice(-8),
+      { flId, fx: fromXY[0], fy: fromXY[1], tx: toXY[0], ty: toXY[1], icon, label },
+    ]);
+    setTimeout(() => {
+      setFlights((prev) => prev.filter((f) => f.flId !== flId));
+    }, ttl);
+  };
+
+  // Animate step-by-step road movement for all 12 other family members (online OR auto!)
+  useEffect(() => {
+    const reduced =
+      document.hidden ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches;
+    s.players.forEach((pl) => {
+      if (pl.id === id) return;
+      const cur = peerPosRef.current[pl.id] ?? pl.pos;
+      if (cur === pl.pos) return;
+      const diff = (pl.pos - cur + 96) % 96;
+      if (reduced || diff === 0 || diff > 14) {
+        clearInterval(peerTimersRef.current[pl.id]);
+        setPeerPos((prev) => {
+          const next = [...prev];
+          next[pl.id] = pl.pos;
+          return next;
+        });
+        setPeerWalking((prev) => ({ ...prev, [pl.id]: false }));
+        return;
+      }
+      clearInterval(peerTimersRef.current[pl.id]);
+      let walked = 0;
+      setPeerWalking((prev) => ({ ...prev, [pl.id]: true }));
+      peerTimersRef.current[pl.id] = setInterval(() => {
+        walked++;
+        const nextTile = (cur + walked) % 96;
+        setPeerPos((prev) => {
+          const next = [...prev];
+          next[pl.id] = nextTile;
+          return next;
+        });
+        if (walked >= diff) {
+          clearInterval(peerTimersRef.current[pl.id]);
+          setPeerWalking((prev) => ({ ...prev, [pl.id]: false }));
+          // Friendly wave if landing on a tile occupied by another family member!
+          const mate = s.players.find(
+            (other) => other.id !== pl.id && other.pos === pl.pos,
+          );
+          if (mate) {
+            pushBubble(mate.id, "👋 Chào " + pl.name + "!", "warm", 2600);
+          }
+        }
+      }, 72);
+    });
+  }, [s.players.map((pl) => pl.pos).join(",")]);
+
+  useEffect(() => {
+    return () => {
+      Object.values(peerTimersRef.current).forEach(clearInterval);
+    };
+  }, []);
+
+  // Actor Director: watch new s.feed entries and choreograph map bubbles, bursts & coin flights!
+  const topFid = s.feed?.[0]?.fid ?? 0;
+  useEffect(() => {
+    if (lastFidRef.current === null) {
+      lastFidRef.current = topFid;
+      // Show latest fresh event bubble if it happened within the last 12 seconds
+      const latest = s.feed?.[0];
+      if (latest && Date.now() - (latest.at || 0) < 12000) {
+        pushBubble(
+          latest.id,
+          (latest.auto ? "🤖 " : "🎲 ") + latest.text.slice(0, 26),
+          "normal",
+          3200,
+        );
+      }
+      return;
+    }
+    if (topFid <= lastFidRef.current) return;
+    const fresh = (s.feed || [])
+      .filter((item) => item.fid > lastFidRef.current)
+      .reverse();
+    lastFidRef.current = topFid;
+
+    fresh.forEach((item) => {
+      const m = item.meta || {};
+      const actor = s.players[item.id];
+      if (!actor) return;
+      onMapFx?.(item);
+
+      if (item.kind === "roll") {
+        const diceTxt = m.dice ? `🎲 ${m.dice[0]}+${m.dice[1]}` : "🎲";
+        const prefix = item.auto ? "🤖 " : "";
+        let outcome = "";
+        let tone = "normal";
+        if (m.rent > 0) {
+          outcome = ` · 💸 -${moneyShort(m.rent)}`;
+          tone = "warn";
+        } else if (m.shielded) {
+          outcome = " · 🛡️ Chặn thuê!";
+          tone = "good";
+        } else if (m.card) {
+          outcome = ` · ${m.card.kind === "chance" ? "🍀" : "⛈️"} ${m.card.title}`;
+          tone = m.card.kind === "chance" ? "good" : "warn";
+        } else if (m.salary > 0) {
+          outcome = ` · 💰 +${moneyShort(m.salary)}`;
+          tone = "good";
+        }
+        pushBubble(item.id, prefix + diceTxt + outcome, tone, 4100);
+        const destIdx = Number.isInteger(m.to) ? m.to : item.pos;
+        const travelMs = Math.min(12, m.steps || 4) * 72;
+        setTimeout(() => {
+          pushBurst(destIdx, "ripple", m.delta ? (m.delta > 0 ? "+" : "") + moneyShort(m.delta) : "");
+          if (m.rent > 0 && Number.isInteger(m.ownerId) && s.players[m.ownerId]) {
+            const fromT = tiles[destIdx];
+            const ownerT = tiles[s.players[m.ownerId].pos];
+            pushFlight(
+              [fromT.x, fromT.y - 10],
+              [ownerT.x, ownerT.y - 14],
+              "🪙",
+              "+" + moneyShort(m.rent),
+            );
+            pushBubble(m.ownerId, `💰 +${moneyShort(m.rent)} tiền thuê!`, "good", 3400);
+          }
+        }, travelMs);
+      } else if (item.kind === "invest") {
+        const lotIdx = Number.isInteger(m.lotIdx) ? m.lotIdx : item.pos;
+        const milestone = m.level >= 10 && (m.level % 25 === 0 || m.level === 10 || m.level === 100);
+        pushBubble(
+          item.id,
+          m.bought
+            ? "🏡 Mua đất mới!"
+            : (milestone ? "🎉 " : "🔨 ") + "Nâng +" + m.level + "!",
+          "good",
+          3800,
+        );
+        pushBurst(
+          lotIdx,
+          milestone ? "celebrate" : "build",
+          m.bought ? "MỚI!" : "+" + m.level + " ✨",
+          2100,
+        );
+      } else if (item.kind === "gift") {
+        const fromT = tiles[actor.pos];
+        const targetPl = Number.isInteger(m.toId) ? s.players[m.toId] : null;
+        pushBubble(item.id, `🎁 Tặng ${moneyShort(m.amount || 0)} xu!`, "good", 3800);
+        if (targetPl) {
+          const toT = tiles[targetPl.pos];
+          pushFlight(
+            [fromT.x, fromT.y - 12],
+            [toT.x, toT.y - 14],
+            "🎁",
+            "+" + moneyShort(m.amount || 0),
+          );
+          pushBubble(targetPl.id, `💝 Nhận quà từ ${actor.name}!`, "good", 4000);
+        }
+      } else if (item.kind === "market") {
+        const lotIdx = Number.isInteger(m.lotIdx) ? m.lotIdx : item.pos;
+        if (m.sub === "buy") {
+          pushBubble(item.id, "🤝 Mua lại đất!", "good", 3800);
+          pushBurst(lotIdx, "celebrate", "ĐỔI CHỦ!");
+          if (Number.isInteger(m.peerId) && s.players[m.peerId]) {
+            const fromT = tiles[actor.pos];
+            const sellerT = tiles[s.players[m.peerId].pos];
+            pushFlight(
+              [fromT.x, fromT.y - 12],
+              [sellerT.x, sellerT.y - 14],
+              "🪙",
+              "+" + moneyShort(m.price || 0),
+            );
+          }
+        } else {
+          pushBubble(item.id, "🏪 Đăng bán đất!", "normal", 3500);
+          pushBurst(lotIdx, "ripple", "RAO BÁN");
+        }
+      } else if (item.kind === "project") {
+        const site = PROJECT_SITES[m.projectId] || [286, 152];
+        const fromT = tiles[actor.pos];
+        pushBubble(
+          item.id,
+          m.done ? `🎆 Hoàn thành ${m.projectName}!` : `🏗️ Góp xây (${m.pct}%)`,
+          "good",
+          4200,
+        );
+        pushFlight(
+          [fromT.x, fromT.y - 12],
+          [site[0], site[1] - 8],
+          m.done ? "🎆" : "🏗️",
+          m.done ? "HOÀN THÀNH!" : m.pct + "%",
+        );
+      } else if (item.kind === "item") {
+        pushBubble(item.id, `${m.icon || "🎒"} Dùng vật phẩm!`, "good", 3200);
+        pushBurst(actor.pos, "ripple", m.icon || "✨");
+      } else if (item.kind === "quest") {
+        pushBubble(item.id, `✨ +${moneyShort(m.reward || 0)} thưởng NV!`, "good", 3400);
+      }
+    });
+  }, [topFid]);
+
+  // Subtle ambient family chatter every 8.5s so the map always feels warm & lived-in
+  useEffect(() => {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let cursor = 0;
+    const timer = setInterval(() => {
+      if (document.hidden || s.paused) return;
+      const member = s.players[cursor % s.players.length];
+      cursor++;
+      if (!member) return;
+      setBubbles((prev) => {
+        if (prev[member.id]) return prev;
+        const tIdx = member.id === id ? step : peerPosRef.current[member.id] ?? member.pos;
+        const text = pickAmbientLine(member, tiles[tIdx], s.lots[tIdx]);
+        const key = "amb-" + Date.now();
+        setTimeout(() => {
+          setBubbles((cur) => {
+            if (cur[member.id]?.key !== key) return cur;
+            const copy = { ...cur };
+            delete copy[member.id];
+            return copy;
+          });
+        }, 2900);
+        return { ...prev, [member.id]: { text, tone: "ambient", key } };
+      });
+    }, 8500);
+    return () => clearInterval(timer);
+  }, [id, s.paused]);
+
   function contact() {
     const [a, b = a] = points.current.values(),
       box = area.current.getBoundingClientRect();
@@ -153,33 +657,116 @@ function Board({ s, id, pick, step, selected, profiles, faces }) {
       z,
     });
   }
+
+  const actorPositions = (() => {
+    const byTile = new Map();
+    for (const a of s.players) {
+      const tIdx = a.id === id ? step : peerPos[a.id] ?? a.pos;
+      const list = byTile.get(tIdx) ?? [];
+      list.push(a);
+      byTile.set(tIdx, list);
+    }
+    return s.players
+      .map((a) => {
+        const tIdx = a.id === id ? step : peerPos[a.id] ?? a.pos;
+        const tile = tiles[tIdx] || tiles[0];
+        const peers = byTile.get(tIdx) ?? [a];
+        const idx = peers.indexOf(a);
+        let ox = 0,
+          oy = 0;
+        if (peers.length === 1) {
+          ox = a.id === id ? 0 : 4.2;
+          oy = a.id === id ? -2.2 : -4.8;
+        } else {
+          const arcSpan = Math.min(Math.PI * 1.35, (peers.length - 1) * 0.62);
+          const angle =
+            -Math.PI / 2 -
+            arcSpan / 2 +
+            (peers.length > 1 ? (idx / (peers.length - 1)) * arcSpan : 0);
+          const spread = wide ? 11.5 : 8.8 + Math.min(4, peers.length * 0.7);
+          ox = Math.cos(angle) * spread;
+          oy = Math.sin(angle) * (spread * 0.68) - (wide ? 0 : 2.5);
+        }
+        return {
+          a,
+          tIdx,
+          peersCount: peers.length,
+          x: tile.x + ox,
+          y: tile.y + oy,
+          sortY: tile.y + oy + (a.id === id ? 0.35 : 0),
+        };
+      })
+      .sort((u, v) => u.sortY - v.sortY);
+  })();
+
   function up(e) {
     if (!points.current.has(e.pointerId)) return;
     if (!start.current.moved && e.type === "pointerup") {
       const b = contact(),
         x = view.x + b.x / view.z,
         y = view.y + b.y / view.z;
+      const hitActor = [...actorPositions]
+        .reverse()
+        .find(({ x: ax, y: ay }) =>
+          wide
+            ? Math.hypot(x - ax, y - ay) <= 15
+            : Math.abs(x - ax) <= 10 && y <= ay + 2 && y >= ay - 34,
+        );
       const dist = (t) => Math.hypot(x - t.x, y - t.y);
       const tile = tiles.reduce((a, t) => (dist(a) < dist(t) ? a : t));
-      if (dist(tile) * view.z <= Math.max(22, view.z * 7)) {
+      const nearTile = dist(tile) * view.z <= Math.max(22, view.z * 7);
+      if (nearTile) {
         pick(tile.i === step ? null : tile.i);
         focus(tile, wide ? home : view.z);
-      } else if (wide) focus({ x: clamp(x, -40, 677), y: clamp(y, 90, 570) });
+        if (hitActor && hitActor.tIdx === tile.i) onInspectMember?.(hitActor.a.id);
+        else onInspectMember?.(null);
+      } else if (hitActor) {
+        const actorTile = tiles[hitActor.tIdx];
+        pick(hitActor.tIdx === step ? null : hitActor.tIdx);
+        focus(actorTile, wide ? home : view.z);
+        onInspectMember?.(hitActor.a.id);
+      } else if (wide) {
+        onInspectMember?.(null);
+        focus({ x: clamp(x, -40, 677), y: clamp(y, 90, 570) });
+      } else {
+        onInspectMember?.(null);
+      }
     }
     points.current.delete(e.pointerId);
     if (points.current.size)
       start.current = { ...contact(), view, moved: true };
   }
+
   const all = () => focus({ x: 310, y: 330 }, overview);
   function back() {
     pick(null);
+    onInspectMember?.(null);
     focus(p);
   }
+  const cycleMood = () => {
+    const order = ["auto", "day", "dusk", "night"];
+    setMoodPref(order[(order.indexOf(moodPref) + 1) % order.length]);
+  };
+  const moodIcon =
+    moodPref === "auto"
+      ? activeMood === "night"
+        ? "🌙"
+        : activeMood === "dusk"
+          ? "🌅"
+          : "☀️"
+      : moodPref === "night"
+        ? "🌙"
+        : moodPref === "dusk"
+          ? "🌅"
+          : "☀️";
+
   const tx = w / 2 - (view.x + 100) * view.z,
     ty = h / 2 - view.y * view.z;
+  const doneProjects = new Set((s.project?.completed || []).map((c) => c.id));
+
   return (
     <section
-      className="map"
+      className={"map mood-" + activeMood}
       ref={area}
       onPointerDown={down}
       onPointerMove={move}
@@ -195,7 +782,7 @@ function Board({ s, id, pick, step, selected, profiles, faces }) {
           transition: points.current.size
             ? "none"
             : step !== s.players[id].pos
-              ? "transform 75ms linear"
+              ? "transform 70ms linear"
               : "transform 180ms ease-out",
         }}
       >
@@ -210,16 +797,93 @@ function Board({ s, id, pick, step, selected, profiles, faces }) {
             </clipPath>
             {s.players.map((a) => (
               <clipPath key={a.id} id={"av-clip-" + a.id}>
-                <circle r={wide ? 12 : 6.2} />
+                <circle r={wide ? 11.5 : 3.6} />
               </clipPath>
             ))}
           </defs>
-          {assets?.boat && (
-            <g clipPath="url(#boat-track)">
-              <Boats image={assets.boat} />
+
+          {/* Animated river boats & water/sky ambiance */}
+          <g clipPath="url(#boat-track)">
+            <Boats
+              boats={assets?.boats}
+              fallbackSvg={!assets?.sprite}
+            />
+          </g>
+          <WaterAndSkyLife night={isNight} />
+
+          {/* Cooperative project site badges */}
+          {!wide &&
+            Object.entries(PROJECT_SITES).map(([pid, [px, py, label]]) => {
+              const isDone = doneProjects.has(pid);
+              const isCur = s.project?.id === pid && s.project?.current > 0;
+              if (!isDone && !isCur) return null;
+              const pct = isDone
+                ? "★"
+                : Math.floor((s.project.current / s.project.target) * 100) + "%";
+              return (
+                <g key={pid} transform={`translate(${px} ${py - (isDone ? 22 : 8)})`}>
+                  <rect
+                    x="-19"
+                    y="-4.5"
+                    width="38"
+                    height="8.4"
+                    rx="4.2"
+                    fill={isDone ? "#fff3c4f2" : "#0b4f47e6"}
+                    stroke={isDone ? "#d99416" : "#7be3c8"}
+                    strokeWidth="0.7"
+                  />
+                  <text
+                    y="1.2"
+                    textAnchor="middle"
+                    fontSize="3.7"
+                    fontWeight="800"
+                    fill={isDone ? "#6b3e00" : "#fffbe8"}
+                  >
+                    {pct + " " + label}
+                  </text>
+                </g>
+              );
+            })}
+
+          <Markers {...{ s, wide, night: isNight }} />
+
+          {/* Tile bursts (landing ripples, construction dust/hammer, level milestones) */}
+          {bursts.map((b) => (
+            <g
+              key={b.bid}
+              transform={`translate(${b.x} ${b.y})`}
+              className={"mapBurst burst-" + b.kind}
+            >
+              <circle
+                r={b.kind === "celebrate" ? "15" : "11"}
+                fill="none"
+                stroke={b.kind === "celebrate" ? "#ffcf33" : "#34d399"}
+                strokeWidth="1.8"
+                className="burstRing"
+              />
+              {b.kind !== "ripple" && (
+                <text y="-10" textAnchor="middle" fontSize="8" className="burstIcon">
+                  {b.kind === "celebrate" ? "🎉" : "🔨"}
+                </text>
+              )}
+              {b.label && (
+                <text
+                  y="-17"
+                  textAnchor="middle"
+                  fontSize="4.6"
+                  fontWeight="900"
+                  fill="#0b463d"
+                  stroke="#fffef5"
+                  strokeWidth="1.4"
+                  paintOrder="stroke"
+                  className="burstText"
+                >
+                  {b.label}
+                </text>
+              )}
             </g>
-          )}
-          <Markers {...{ s, wide }} />
+          ))}
+
           {wide &&
             [
               [166, 65, "Châu Thành"],
@@ -243,143 +907,338 @@ function Board({ s, id, pick, step, selected, profiles, faces }) {
                 {label}
               </text>
             ))}
-          {(() => {
-            const byTile = new Map();
-            for (const a of s.players) {
-              if (a.id === id) continue;
-              const list = byTile.get(a.pos) ?? [];
-              list.push(a);
-              byTile.set(a.pos, list);
-            }
-            const r = wide ? 13.5 : 7.2;
-            const imgSize = wide ? 24 : 12.4;
-            return s.players
-              .filter((a) => a.id !== id)
-              .map((a) => {
-                const peers = byTile.get(a.pos) ?? [a];
-                const idx = peers.indexOf(a);
-                const angle =
-                  peers.length > 1 ? (idx / peers.length) * Math.PI * 2 : -Math.PI / 4;
-                const spread = peers.length > 1 ? (wide ? 10 : 7) : wide ? 0 : 6.5;
-                const ox = Math.cos(angle) * spread;
-                const oy = Math.sin(angle) * spread - (wide ? 0 : 6.5);
-                const photo = profiles?.[a.id]?.photo;
-                const emoji = faces?.[a.id] ?? "🙂";
-                return (
-                  <g
-                    key={a.id}
-                    transform={
-                      "translate(" +
-                      (tiles[a.pos].x + ox) +
-                      " " +
-                      (tiles[a.pos].y + oy) +
-                      ")"
-                    }
-                  >
-                    <circle
-                      r={r}
-                      fill="#fffdf5"
-                      stroke={colors[a.id]}
-                      strokeWidth={wide ? 2.8 : 1.6}
-                    />
-                    {photo ? (
-                      <image
-                        href={photo}
-                        x={-imgSize / 2}
-                        y={-imgSize / 2}
-                        width={imgSize}
-                        height={imgSize}
-                        clipPath={"url(#av-clip-" + a.id + ")"}
-                        preserveAspectRatio="xMidYMid slice"
-                      />
-                    ) : (
-                      <text
-                        y={wide ? 5 : 2.6}
-                        textAnchor="middle"
-                        fontSize={wide ? "14" : "7.4"}
-                      >
-                        {emoji}
-                      </text>
-                    )}
-                    {a.auto && !wide && (
-                      <circle
-                        cx={r * 0.68}
-                        cy={-r * 0.68}
-                        r="2.4"
-                        fill="#0a7d5c"
-                        stroke="white"
-                        strokeWidth="0.7"
-                      />
-                    )}
-                  </g>
-                );
-              });
-          })()}
+
           {selected != null && (
             <circle
               cx={target.x}
               cy={target.y}
-              r="9"
+              r="9.2"
               stroke="#ff862c"
               fill="none"
-              strokeWidth="2"
+              strokeWidth="2.2"
             />
           )}
-          <g transform={"translate(" + p.x + " " + p.y + ")"}>
-            <circle
-              r={wide ? 16 : 8}
-              fill={wide ? "#fffdf5" : "none"}
-              stroke={colors[id]}
-              strokeWidth={wide ? 3.5 : 1.8}
-            />
-            {wide ? (
-              profiles?.[id]?.photo ? (
-                <image
-                  href={profiles[id].photo}
-                  x="-12"
-                  y="-12"
-                  width="24"
-                  height="24"
-                  clipPath={"url(#av-clip-" + id + ")"}
-                  preserveAspectRatio="xMidYMid slice"
-                />
-              ) : (
-                <text y="5.5" textAnchor="middle" fontSize="16">
-                  {faces?.[id] ?? "🙂"}
-                </text>
-              )
-            ) : (
-              <>
-                <ellipse cy="-6" rx="6" ry="2.2" fill="#15363066" />
-                {profiles?.[id]?.photo ? (
-                  <>
-                    <circle cy="-14" r="9" fill="#fffdf5" stroke={colors[id]} strokeWidth="2" />
+
+          {/* All 13 Family Members rendered in depth-sorted 3D Chibi models */}
+          {actorPositions.map(({ a, x, y }) => {
+            const isMe = a.id === id;
+            const isWalking =
+              (isMe && step !== s.players[id].pos) || !!peerWalking[a.id];
+            const isLive = onlineSet.has(a.id) || isMe;
+            const photo = profiles?.[a.id]?.photo;
+            const pawnImg = isWalking
+              ? chars?.hop?.[a.id] || chars?.idle?.[a.id]
+              : chars?.idle?.[a.id];
+            const bustImg = chars?.bust?.[a.id];
+            const badgeIcon = topIconByPlayer?.[a.id] || "";
+            const shortName =
+              a.name.length > 9 ? a.name.slice(0, 8) + "…" : a.name;
+            const bubble = bubbles[a.id];
+
+            if (wide) {
+              const r = isMe ? 15 : 12.5;
+              return (
+                <g key={a.id} transform={`translate(${x} ${y})`}>
+                  {isMe && (
+                    <circle
+                      r="18.5"
+                      fill="none"
+                      stroke="#ffcf48"
+                      strokeWidth="2.4"
+                      opacity="0.9"
+                    />
+                  )}
+                  <circle
+                    r={r}
+                    fill="#fffdf5"
+                    stroke={colors[a.id]}
+                    strokeWidth={isMe ? 3.4 : 2.6}
+                  />
+                  {photo || bustImg ? (
                     <image
-                      href={profiles[id].photo}
-                      x="-6.2"
-                      y="-20.2"
-                      width="12.4"
-                      height="12.4"
-                      clipPath={"url(#av-clip-" + id + ")"}
+                      href={photo || bustImg}
+                      x="-11.5"
+                      y="-11.5"
+                      width="23"
+                      height="23"
+                      clipPath={"url(#av-clip-" + a.id + ")"}
                       preserveAspectRatio="xMidYMid slice"
                     />
-                  </>
-                ) : assets?.pawn ? (
-                  <image
-                    href={assets.pawn}
-                    x="-20"
-                    y="-33.5"
-                    width="40"
-                    height="40"
+                  ) : (
+                    <g transform="translate(0 8) scale(0.72)">
+                      <ChibiSvg
+                        id={a.id}
+                        look={a.look ?? profiles?.[a.id]?.look}
+                        color={colors[a.id]}
+                        mode="pawn"
+                      />
+                    </g>
+                  )}
+                  <circle
+                    cx={r * 0.72}
+                    cy={-r * 0.72}
+                    r="3.4"
+                    fill={isLive ? "#16c172" : a.auto ? "#0e9f9a" : "#94a3b8"}
+                    stroke="#fff"
+                    strokeWidth="1"
                   />
-                ) : (
-                  <circle cy="-13" r="6" fill={colors[id]} />
+                </g>
+              );
+            }
+
+            const modelSize = isMe ? 40 : 34;
+            const halfM = modelSize / 2;
+            const tagY = isMe ? -34.5 : -30.5;
+            const hasMiniPhoto = Boolean(photo);
+            const labelText = (badgeIcon ? badgeIcon + " " : "") + shortName;
+            const tagW = Math.max(
+              22,
+              labelText.length * 3.05 + (hasMiniPhoto ? 10 : 6.5),
+            );
+            return (
+              <g
+                key={a.id}
+                className={
+                  "mapActor" +
+                  (isMe ? " isMe" : "") +
+                  (isWalking ? " isHop" : "")
+                }
+                style={{ "--bob-delay": (a.id * -0.37).toFixed(2) + "s" }}
+                transform={`translate(${x} ${y})`}
+              >
+                <ellipse
+                  cy="-2.5"
+                  rx={isMe ? "7.2" : "5.8"}
+                  ry={isMe ? "2.7" : "2.1"}
+                  fill="#12383259"
+                />
+                {isMe && (
+                  <ellipse
+                    className="meAura"
+                    cy="-2.2"
+                    rx="9.4"
+                    ry="3.9"
+                    fill="none"
+                    stroke="#ffd447"
+                    strokeWidth="1.4"
+                  />
                 )}
-              </>
-            )}
-          </g>
+                {a.buffs?.shield && (
+                  <circle
+                    cy="-14"
+                    r="13"
+                    fill="#38bdf81c"
+                    stroke="#38bdf8"
+                    strokeWidth="1"
+                    strokeDasharray="2.5 1.8"
+                  />
+                )}
+
+                <g className="actorBody">
+                  {pawnImg ? (
+                    <image
+                      href={pawnImg}
+                      x={-halfM}
+                      y={-modelSize * 0.84}
+                      width={modelSize}
+                      height={modelSize}
+                    />
+                  ) : (
+                    <g transform={isMe ? "scale(1.06)" : "scale(0.92)"}>
+                      <ChibiSvg
+                        id={a.id}
+                        look={a.look ?? profiles?.[a.id]?.look}
+                        color={colors[a.id]}
+                        mode="pawn"
+                        pose={isWalking ? "hop" : "idle"}
+                      />
+                    </g>
+                  )}
+                </g>
+
+                {/* Nameplate */}
+                <g transform={`translate(0 ${tagY})`} className="actorTag">
+                  <rect
+                    x={-tagW / 2}
+                    y="-5.2"
+                    width={tagW}
+                    height="9.4"
+                    rx="4.7"
+                    fill={isMe ? colors[a.id] : "#fffef7f2"}
+                    stroke={colors[a.id]}
+                    strokeWidth={isMe ? "0.95" : "0.85"}
+                  />
+                  {hasMiniPhoto ? (
+                    <g transform={`translate(${-tagW / 2 + 4.8} -0.5)`}>
+                      <image
+                        href={photo}
+                        x="-3.6"
+                        y="-3.6"
+                        width="7.2"
+                        height="7.2"
+                        clipPath={"url(#av-clip-" + a.id + ")"}
+                        preserveAspectRatio="xMidYMid slice"
+                      />
+                    </g>
+                  ) : (
+                    <circle
+                      cx={-tagW / 2 + 3.8}
+                      cy="-0.5"
+                      r="1.8"
+                      fill={
+                        isLive
+                          ? "#18c96e"
+                          : a.auto
+                            ? "#0ea5a0"
+                            : "#9aa8a4"
+                      }
+                      stroke={isMe ? "#fff" : "none"}
+                      strokeWidth="0.45"
+                    />
+                  )}
+                  <text
+                    x={hasMiniPhoto ? 3.2 : 1.7}
+                    y="1.2"
+                    textAnchor="middle"
+                    fontSize="4.1"
+                    fontWeight="850"
+                    fill={isMe ? "#ffffff" : "#103a35"}
+                  >
+                    {labelText}
+                  </text>
+                </g>
+
+                {/* Live speech / action bubble above nameplate */}
+                {bubble && (() => {
+                  const bw = Math.min(76, Math.max(28, bubble.text.length * 2.55 + 8));
+                  const bgFill =
+                    bubble.tone === "good"
+                      ? "#ecfdf5f7"
+                      : bubble.tone === "warn"
+                        ? "#fff7edf7"
+                        : bubble.tone === "ambient"
+                          ? "#fffef8eb"
+                          : "#fffffffa";
+                  const borderCol =
+                    bubble.tone === "good"
+                      ? "#10b981"
+                      : bubble.tone === "warn"
+                        ? "#f97316"
+                        : colors[a.id];
+                  return (
+                    <g
+                      key={bubble.key}
+                      transform={`translate(0 ${tagY - 12.2})`}
+                      className="actorBubble"
+                    >
+                      <rect
+                        x={-bw / 2}
+                        y="-5.8"
+                        width={bw}
+                        height="10.2"
+                        rx="5"
+                        fill={bgFill}
+                        stroke={borderCol}
+                        strokeWidth="0.8"
+                      />
+                      <polygon
+                        points="-2.2,4.3 2.2,4.3 0,6.8"
+                        fill={bgFill}
+                        stroke={borderCol}
+                        strokeWidth="0.6"
+                      />
+                      <text
+                        y="0.8"
+                        textAnchor="middle"
+                        fontSize="3.75"
+                        fontWeight="800"
+                        fill="#0f3b35"
+                      >
+                        {bubble.text}
+                      </text>
+                    </g>
+                  );
+                })()}
+              </g>
+            );
+          })}
+
+          {/* Parabolic flying coins / gifts / project contributions across the map */}
+          {flights.map((f) => {
+            const mx = (f.fx + f.tx) / 2;
+            const my = Math.min(f.fy, f.ty) - 28;
+            const arcPath = `M${f.fx} ${f.fy} Q${mx} ${my} ${f.tx} ${f.ty}`;
+            return (
+              <g key={f.flId} className="mapFlight">
+                <path
+                  d={arcPath}
+                  fill="none"
+                  stroke="#ffd44788"
+                  strokeWidth="1.2"
+                  strokeDasharray="2.5 2.5"
+                />
+                <g>
+                  <animateMotion
+                    dur="1.05s"
+                    path={arcPath}
+                    fill="freeze"
+                  />
+                  <text y="2" textAnchor="middle" fontSize="8.5">
+                    {f.icon}
+                  </text>
+                  {f.label && (
+                    <text
+                      y="-5.5"
+                      textAnchor="middle"
+                      fontSize="4.2"
+                      fontWeight="900"
+                      fill="#065f46"
+                      stroke="#fffef5"
+                      strokeWidth="1.3"
+                      paintOrder="stroke"
+                    >
+                      {f.label}
+                    </text>
+                  )}
+                </g>
+              </g>
+            );
+          })}
+
+          {/* Subtle Dusk / Night atmospheric tint overlay */}
+          {(isDusk || isNight) && (
+            <rect
+              x="-100"
+              y="0"
+              width="840"
+              height="630"
+              fill={isNight ? "#08293b26" : "#ff8c381a"}
+              pointerEvents="none"
+            />
+          )}
         </svg>
       </div>
+
+      <button
+        type="button"
+        className="moodBtn"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={cycleMood}
+        title="Đổi ánh sáng bản đồ (Tự động / Ngày / Hoàng hôn / Đêm)"
+        aria-label="Ánh sáng bản đồ"
+      >
+        {moodIcon}
+        <span>
+          {moodPref === "auto"
+            ? "Tự động"
+            : moodPref === "night"
+              ? "Đêm"
+              : moodPref === "dusk"
+                ? "Chiều"
+                : "Ngày"}
+        </span>
+      </button>
+
       <div className="mapTools" onPointerDown={(e) => e.stopPropagation()}>
         <button aria-label="Toàn cảnh" onClick={all}>
           <svg

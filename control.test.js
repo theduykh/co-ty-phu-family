@@ -59,9 +59,16 @@ test("Migration, pause, sandbox, checkpoints and PIN revocation", (t) => {
   assert.equal(s.players[0].cash, 890888);
   assert.throws(() => change("profile", { id: 0, name: "Ba", pin: "12345" }));
   assert.equal(
-    change("profile", { id: 0, name: "Ba", pin: "123456" }).revoke,
+    change("profile", {
+      id: 0,
+      name: "Ba",
+      pin: "123456",
+      look: { body: "tall", hat: "fedora", hair: "parted", acc: "glasses" },
+    }).revoke,
     0,
   );
+  assert.equal(s.players[0].look.hat, "fedora");
+  assert.equal(ctl.profiles()[0].look.acc, "glasses");
   ctl = open();
   assert(ctl.match(0, "123456"));
   assert(!ctl.match(0, "100000"));

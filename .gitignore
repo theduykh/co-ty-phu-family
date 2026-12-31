@@ -11,3 +11,4 @@ deploy/*.tar.gz
 release.tar.gz
 admin-access/
 deploy/output/
+vps-info.txt

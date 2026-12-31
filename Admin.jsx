@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from "react";
+import { LOOK_OPTIONS, normalizeLook } from "./game.js";
+import { ChibiSvg } from "./avatars.jsx";
 import "./admin.css";
 const tabs = ["Mùa giải", "Gia đình", "Kinh tế", "Bản lưu"];
 const symbols = [
@@ -48,7 +50,7 @@ const fields = [
   ["income", "Thu nhập mỗi giờ (xu)", 0, 1000000],
   ["salary", "Lương qua trạm (xu)", 0, 1000000],
 ];
-export default function Admin({ faces }) {
+export default function Admin() {
   const [token, auth] = useState(""),
     [d, set] = useState(),
     [tab, show] = useState(0),
@@ -56,6 +58,7 @@ export default function Admin({ faces }) {
     [msg, tell] = useState(""),
     [edit, select] = useState(null),
     [photo, pick] = useState(),
+    [lookDraft, setLookDraft] = useState(null),
     [time, tick] = useState(Date.now());
   const home = import.meta.env.BASE_URL;
   async function request(data, t = token) {
@@ -97,6 +100,7 @@ export default function Admin({ faces }) {
       tick(Date.now());
       select(null);
       pick(undefined);
+      setLookDraft(null);
       if (!["login", "status"].includes(op)) tell("Đã lưu thay đổi");
     } catch (e) {
       tell(e.message);
@@ -126,7 +130,11 @@ export default function Admin({ faces }) {
   }, [token]);
   const avatar = (p, i) => (
     <span className="av">
-      {p.photo ? <img alt="" src={p.photo} /> : faces[i]}
+      {p.photo ? (
+        <img alt="" src={p.photo} />
+      ) : (
+        <ChibiSvg id={i} look={p.look} mode="avatar" />
+      )}
     </span>
   );
   const left = d
@@ -316,6 +324,7 @@ export default function Admin({ faces }) {
                       onClick={() => {
                         select(i);
                         pick(undefined);
+                        setLookDraft(normalizeLook(p.look, i));
                         tell("");
                         window.scrollTo(0, 0);
                       }}
@@ -350,6 +359,7 @@ export default function Admin({ faces }) {
                         id: edit,
                         name: f.player.value,
                         photo,
+                        look: lookDraft ?? normalizeLook(person.look, edit),
                         pin: f.pin.value,
                       },
                       f.pin.value
@@ -358,11 +368,23 @@ export default function Admin({ faces }) {
                     );
                   }}
                 >
-                  <button type="button" onClick={() => select(null)}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      select(null);
+                      setLookDraft(null);
+                    }}
+                  >
                     ‹ Danh sách
                   </button>
                   <div className="pic">
-                    {avatar({ photo: photo ?? person.photo }, edit)}
+                    {avatar(
+                      {
+                        photo: photo ?? person.photo,
+                        look: lookDraft ?? person.look,
+                      },
+                      edit,
+                    )}
                   </div>
                   <div className="pair">
                     <label className="upload">
@@ -397,6 +419,34 @@ export default function Admin({ faces }) {
                       defaultValue={person.name}
                     />
                   </label>
+                  <div className="adminLookBox">
+                    <strong>Tạo hình nhân vật trên bản đồ</strong>
+                    {[
+                      ["body", "Dáng"],
+                      ["hat", "Mũ / Nón"],
+                      ["hair", "Kiểu tóc"],
+                      ["acc", "Phụ kiện"],
+                    ].map(([k, title]) => {
+                      const cur = lookDraft ?? normalizeLook(person.look, edit);
+                      return (
+                        <label key={k} className="adminLookRow">
+                          <span>{title}</span>
+                          <select
+                            value={cur[k]}
+                            onChange={(e) =>
+                              setLookDraft({ ...cur, [k]: e.target.value })
+                            }
+                          >
+                            {LOOK_OPTIONS[k].map(([val, lbl]) => (
+                              <option key={val} value={val}>
+                                {lbl}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      );
+                    })}
+                  </div>
                   <label>
                     PIN mới
                     <input

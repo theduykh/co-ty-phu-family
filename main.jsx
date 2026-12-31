@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   names as initial,
@@ -26,6 +26,27 @@ import {
 } from "./game.js";
 import Admin from "./Admin.jsx";
 import Board from "./Board.jsx";
+import { Avatar, LookModal } from "./avatars.jsx";
+import { loadCharacters, looksSignature } from "./terrain.js";
+import {
+  isSoundOn,
+  toggleSound,
+  playDice,
+  playStep,
+  playCoin,
+  playBuild,
+  playCard,
+  playItem,
+  playCelebrate,
+} from "./sound.js";
+import {
+  useRollingNumber,
+  DieFace,
+  DiceToast,
+  CardPopup,
+  FloatingDeltas,
+  ConfettiBurst,
+} from "./fx.jsx";
 import "./style.css";
 const money = (n) => n.toLocaleString("vi-VN");
 const signed = (n) => (n > 0 ? "+" : "") + money(n);
@@ -42,21 +63,6 @@ const icons = [
   "M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2M9 12l2 2 4-4",
   "M12 3v3M5 7h14q2 0 2 3v7q0 3-2 3H5q-2 0-2-3v-7q0-3 2-3zM8 11v2m8-2v2m-6 3h4",
 ];
-const faces = [
-  "👩🏻",
-  "👨🏻",
-  "👩🏻‍🦱",
-  "🧔🏻",
-  "👩🏻‍🦰",
-  "👩🏻‍🦳",
-  "👧🏻",
-  "👦🏻",
-  "👱🏻‍♀️",
-  "🧒🏻",
-  "👶🏻",
-  "🎀",
-  "🍼",
-];
 async function api(path, data = {}) {
   const r = await fetch(import.meta.env.BASE_URL + "api/" + path, {
     method: "POST",
@@ -69,13 +75,27 @@ async function api(path, data = {}) {
 }
 function App() {
   const [lobby, setLobby] = useState({});
+  const [busts, setBusts] = useState(null);
   const names = lobby.profiles?.map((p) => p.name) ?? initial;
-  const face = (i) =>
-    lobby.profiles?.[i]?.photo ? (
-      <img className="portrait" src={lobby.profiles[i].photo} alt="" />
-    ) : (
-      faces[i]
-    );
+  const lobbyLooks = lobby.profiles?.map((p) => p.look);
+  const lobbyLookSig = looksSignature(lobbyLooks);
+  useEffect(() => {
+    let active = true;
+    loadCharacters(lobbyLooks).then((c) => {
+      if (active && c?.bust) setBusts(c.bust);
+    });
+    return () => {
+      active = false;
+    };
+  }, [lobbyLookSig]);
+  const face = (i, lookOverride) => (
+    <Avatar
+      id={i}
+      photo={lobby.profiles?.[i]?.photo}
+      look={lookOverride ?? lobby.profiles?.[i]?.look}
+      bust={busts?.[i]}
+    />
+  );
   useEffect(() => {
     const refresh = () =>
       api("lobby")
@@ -89,6 +109,7 @@ function App() {
     [choice, select] = useState(null),
     [error, warn] = useState(""),
     [s, sync] = useState(),
+    [online, setOnline] = useState([]),
     [live, status] = useState(false),
     [offset, clock] = useState(0);
   useEffect(() => {
@@ -102,6 +123,7 @@ function App() {
     es.onmessage = (e) => {
       const j = JSON.parse(e.data);
       sync(j.s);
+      if (Array.isArray(j.online)) setOnline(j.online);
       clock(j.time - Date.now());
       status(true);
     };
@@ -119,7 +141,18 @@ function App() {
   }, [id]);
   if (id !== null)
     return s ? (
-      <Play {...{ id, s, live, offset, face, profiles: lobby.profiles }} />
+      <Play
+        {...{
+          id,
+          s,
+          online,
+          live,
+          offset,
+          busts,
+          setBusts,
+          profiles: lobby.profiles,
+        }}
+      />
     ) : (
       <main>Đang vào Bến Tre…</main>
     );
@@ -263,9 +296,15 @@ const feedIcon = (item) =>
       ? "🏪 "
       : item.kind === "project"
         ? "🏗️ "
-        : item.auto
-          ? "🤖 "
-          : "🎲 ";
+        : item.kind === "invest"
+          ? "🏠 "
+          : item.kind === "quest"
+            ? "✨ "
+            : item.kind === "item"
+              ? "🎒 "
+              : item.auto
+                ? "🤖 "
+                : "🎲 ";
 function GiftModal({ target, face, maxCash, onClose, onSend }) {
   const [amount, setAmount] = useState(20000);
   const [noteText, setNoteText] = useState("");
@@ -418,7 +457,7 @@ function ReportCard({ report, onClose, ackLabel = "Đã hiểu" }) {
     </div>
   );
 }
-function Play({ s, id, live, offset, face, profiles }) {
+function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
   const p = s.players[id],
     [tab, show] = useState(0),
     [selected, pick] = useState(null),
@@ -433,7 +472,112 @@ function Play({ s, id, live, offset, face, profiles }) {
     [rankSub, setRankSub] = useState("rank"),
     [giftTarget, setGiftTarget] = useState(null),
     [sellIdx, setSellIdx] = useState(null),
-    [projAmt, setProjAmt] = useState(50000);
+    [projAmt, setProjAmt] = useState(50000),
+    [showLook, setShowLook] = useState(false),
+    [inspectedId, setInspectedId] = useState(null),
+    [soundOn, setSoundOn] = useState(isSoundOn),
+    [rollingNow, setRollingNow] = useState(false),
+    [diceToast, setDiceToast] = useState(false),
+    [cardToast, setCardToast] = useState(null),
+    [floats, setFloats] = useState([]),
+    [celebrate, setCelebrate] = useState(null);
+  const prevCashRef = useRef(p.cash);
+  const prevRollsRef = useRef(p.rolls);
+  const lastCardAtRef = useRef(p.lastCard?.at ?? 0);
+  const cashAnim = useRollingNumber(p.cash);
+  const netAnim = useRollingNumber(total(s, id));
+
+  const addFloat = (text, tone = "up") => {
+    const fid = Date.now() + "-" + Math.random();
+    setFloats((prev) => [...prev.slice(-4), { id: fid, text, tone }]);
+    setTimeout(() => {
+      setFloats((prev) => prev.filter((x) => x.id !== fid));
+    }, 1550);
+  };
+
+  const triggerCelebrate = (banner) => {
+    const key = Date.now() + "-" + Math.random();
+    setCelebrate({ key, banner });
+    setTimeout(() => {
+      setCelebrate((cur) => (cur?.key === key ? null : cur));
+    }, 2400);
+  };
+
+  useEffect(() => {
+    const diff = p.cash - prevCashRef.current;
+    if (diff !== 0) {
+      prevCashRef.current = p.cash;
+      addFloat(signed(diff) + " xu", diff > 0 ? "up" : "down");
+      playCoin(diff > 0);
+    }
+  }, [p.cash]);
+
+  useEffect(() => {
+    if (p.rolls > prevRollsRef.current) {
+      prevRollsRef.current = p.rolls;
+      setDiceToast(true);
+      const t = setTimeout(() => setDiceToast(false), 1350);
+      return () => clearTimeout(t);
+    }
+  }, [p.rolls]);
+
+  useEffect(() => {
+    const at = p.lastCard?.at ?? 0;
+    if (at && at > lastCardAtRef.current) {
+      lastCardAtRef.current = at;
+      setCardToast(p.lastCard);
+      playCard(p.lastCard.kind);
+      const t = setTimeout(() => {
+        setCardToast((cur) => (cur?.at === at ? null : cur));
+      }, 2650);
+      return () => clearTimeout(t);
+    }
+  }, [p.lastCard?.at]);
+
+  const handleMapFx = (item) => {
+    const m = item.meta || {};
+    if (item.kind === "project" && m.done) {
+      playCelebrate();
+      triggerCelebrate("🎆 Hoàn thành " + m.projectName + "!");
+      return;
+    }
+    if (item.kind === "gift" && (item.id === id || m.toId === id)) {
+      playCelebrate();
+      triggerCelebrate(
+        item.id === id
+          ? "🎁 Đã gửi quà yêu thương!"
+          : "💝 Nhận quà từ " + item.name + "!",
+      );
+      return;
+    }
+    if (item.kind === "market" && m.sub === "buy" && (item.id === id || m.peerId === id)) {
+      playCelebrate();
+      triggerCelebrate("🤝 Giao dịch đất thành công!");
+      return;
+    }
+    if (item.id !== id) return;
+    if (item.kind === "invest") {
+      const milestone =
+        m.level === 10 || m.level === 25 || m.level === 50 || m.level === 75 || m.level === 100;
+      playBuild(milestone || m.bought);
+      if (m.bought) triggerCelebrate("🏡 Sở hữu lô đất mới!");
+      else if (milestone) triggerCelebrate("🎉 Công trình mốc +" + m.level + "!");
+    } else if (item.kind === "quest") {
+      playCelebrate();
+      triggerCelebrate("✨ Hoàn thành nhiệm vụ!");
+    } else if (item.kind === "item") {
+      playItem();
+      addFloat((m.icon || "🎒") + " Đã kích hoạt!", "up");
+    }
+  };
+  const face = (pid) => (
+    <Avatar
+      id={pid}
+      photo={profiles?.[pid]?.photo}
+      look={s.players[pid]?.look ?? profiles?.[pid]?.look}
+      bust={busts?.[pid]}
+    />
+  );
   useEffect(() => {
     if (p.autoCfg) setCfgDraft(p.autoCfg);
   }, [p.autoCfg?.strategy]);
@@ -462,9 +606,10 @@ function Play({ s, id, live, offset, face, profiles }) {
     }
     let i = 0;
     const t = setInterval(() => {
+      playStep(i);
       walk((step + ++i) % 96);
       if (i === n) clearInterval(t);
-    }, 75);
+    }, 70);
     return () => clearInterval(t);
   }, [p.rolls]);
   const i = selected ?? p.pos,
@@ -475,12 +620,17 @@ function Play({ s, id, live, offset, face, profiles }) {
   async function run(a) {
     lock(true);
     warn("");
+    if (a.kind === "roll") {
+      setRollingNow(true);
+      playDice();
+    }
     try {
       await api("action", a);
       if (a.kind === "roll") pick(null);
     } catch (e) {
       warn(e.message);
     } finally {
+      if (a.kind === "roll") setTimeout(() => setRollingNow(false), 440);
       setTimeout(() => lock(false), a.kind === "roll" ? 860 : 170);
     }
   }
@@ -527,9 +677,14 @@ function Play({ s, id, live, offset, face, profiles }) {
   return (
     <main className="game">
       <header>
-        <b>
-          {face(id)} {p.name}
-        </b>
+        <button
+          type="button"
+          className="meHeadBtn"
+          onClick={() => setShowLook(true)}
+          title="Chạm để chỉnh ngoại hình nhân vật"
+        >
+          {face(id)} <span>{p.name}</span>
+        </button>
         <small className="timer">
           {!live
             ? "Đang kết nối…"
@@ -546,21 +701,32 @@ function Play({ s, id, live, offset, face, profiles }) {
                     .join(":")
                 : "ĐÃ CHỐT HẠNG"}
         </small>
-        <button
-          onClick={async () => {
-            await api("logout");
-            location.reload();
-          }}
-        >
-          Thoát
-        </button>
+        <span className="headActions">
+          <button
+            type="button"
+            className="soundBtn"
+            aria-label={soundOn ? "Tắt âm thanh" : "Bật âm thanh"}
+            title={soundOn ? "Đang bật âm thanh" : "Đang tắt âm thanh"}
+            onClick={() => setSoundOn(toggleSound())}
+          >
+            {soundOn ? "🔊" : "🔇"}
+          </button>
+          <button
+            onClick={async () => {
+              await api("logout");
+              location.reload();
+            }}
+          >
+            Thoát
+          </button>
+        </span>
       </header>
       <div className="stats">
-        <span>
-          Tiền mặt<b>{money(p.cash)} xu</b>
+        <span className={cashAnim.flash ? "statFlash " + cashAnim.flash : ""}>
+          Tiền mặt<b>{money(cashAnim.val)} xu</b>
         </span>
-        <span>
-          Tài sản ròng<b>{money(total(s, id))}</b>
+        <span className={netAnim.flash ? "statFlash " + netAnim.flash : ""}>
+          Tài sản ròng<b>{money(netAnim.val)}</b>
         </span>
         <span>
           Hạng
@@ -575,6 +741,8 @@ function Play({ s, id, live, offset, face, profiles }) {
           </b>
         </span>
       </div>
+      <FloatingDeltas items={floats} />
+      <ConfettiBurst burstKey={celebrate?.key} banner={celebrate?.banner} />
       {(buffs.shield || buffs.discount || buffs.lucky > 0) && (
         <div className="buffBar">
           {buffs.shield && <span>🛡️ Khiên bật</span>}
@@ -585,17 +753,89 @@ function Play({ s, id, live, offset, face, profiles }) {
       {tab === 0 ? (
         <>
           <div className="mapWrap">
-            <Board {...{ s, id, pick, step, selected, profiles, faces }} />
+            <Board
+              {...{
+                s,
+                id,
+                pick,
+                step,
+                selected,
+                profiles,
+                online,
+                topIconByPlayer,
+                onBusts: setBusts,
+                onInspectMember: setInspectedId,
+                onMapFx: handleMapFx,
+              }}
+            />
+            <DiceToast dice={p.dice} active={diceToast} />
+            <CardPopup card={cardToast} />
             {s.feed?.[0] && (
               <button
                 className="liveFeed"
                 onClick={() => pick(s.feed[0].pos)}
                 title="Chạm để xem ô trên bản đồ"
               >
-                {s.feed[0].auto ? "🤖 " : "🎲 "}
+                {feedIcon(s.feed[0])}
                 <b>{s.feed[0].name}</b> {s.feed[0].text}
               </button>
             )}
+            {inspectedId !== null && s.players[inspectedId] && (() => {
+              const m = s.players[inspectedId];
+              const mOnline = online.includes(m.id) || m.id === id;
+              const mRank =
+                ranked.filter((x) => total(s, x.id) > total(s, m.id)).length + 1;
+              return (
+                <div className="memberPeek">
+                  <span className="peekWho">
+                    {face(m.id)}
+                    <span>
+                      <b>
+                        {m.name} {topIconByPlayer[m.id] || ""}
+                      </b>
+                      <small>
+                        Hạng #{mRank} · {money(total(s, m.id))} xu ·{" "}
+                        {mOnline ? "🟢 Online" : m.auto ? "🤖 Ủy thác" : "Nghỉ"}
+                      </small>
+                    </span>
+                  </span>
+                  <span className="peekActs">
+                    {m.id === id ? (
+                      <button
+                        type="button"
+                        className="miniBtn"
+                        onClick={() => {
+                          setInspectedId(null);
+                          setShowLook(true);
+                        }}
+                      >
+                        🎨 Tạo hình
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="miniBtn buy"
+                        disabled={disabled || p.cash < 1000}
+                        onClick={() => {
+                          setInspectedId(null);
+                          setGiftTarget(m);
+                        }}
+                      >
+                        🎁 Tặng
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="miniBtn muted"
+                      aria-label="Đóng thẻ thành viên"
+                      onClick={() => setInspectedId(null)}
+                    >
+                      ×
+                    </button>
+                  </span>
+                </div>
+              );
+            })()}
           </div>
           <article className="panel">
             <small>
@@ -660,16 +900,18 @@ function Play({ s, id, live, offset, face, profiles }) {
             </p>
             <button
               disabled={disabled}
-              className="primary"
+              className={"primary rollBtn" + (rollingNow ? " rolling" : "")}
               onClick={() => run({ kind: "roll" })}
             >
-              {p.dice.length
-                ? p.dice.map((x, k) => (
-                    <span className="die" key={k}>
-                      {x}
-                    </span>
-                  ))
-                : "🎲 "}
+              {p.dice.length ? (
+                <span className="diceInline">
+                  {p.dice.map((x, k) => (
+                    <DieFace key={k} value={x} rolling={rollingNow} />
+                  ))}
+                </span>
+              ) : (
+                "🎲 "
+              )}
               {s.paused
                 ? "Mùa đang tạm dừng"
                 : !left
@@ -1347,6 +1589,18 @@ function Play({ s, id, live, offset, face, profiles }) {
           }}
         />
       )}
+      {showLook && (
+        <LookModal
+          id={id}
+          name={p.name}
+          initialLook={p.look ?? profiles?.[id]?.look}
+          onClose={() => setShowLook(false)}
+          onSave={async (nextLook) => {
+            await run({ kind: "set_look", look: nextLook });
+            setShowLook(false);
+          }}
+        />
+      )}
       {err && (
         <button className="error" onClick={() => warn("")}>
           {err} ×
@@ -1393,5 +1647,5 @@ function Play({ s, id, live, offset, face, profiles }) {
   );
 }
 createRoot(document.getElementById("root")).render(
-  /\/admin\/?$/.test(location.pathname) ? <Admin faces={faces} /> : <App />,
+  /\/admin\/?$/.test(location.pathname) ? <Admin /> : <App />,
 );

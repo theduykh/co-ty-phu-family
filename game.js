@@ -28,6 +28,97 @@ export const colors = [
   "#b84b8a",
   "#5d6d7e",
 ];
+export const LOOK_OPTIONS = {
+  body: [
+    ["adult", "Người lớn"],
+    ["tall", "Dáng cao"],
+    ["kid", "Thiếu nhi"],
+    ["toddler", "Em bé"],
+  ],
+  hair: [
+    ["bun", "Tóc búi"],
+    ["short", "Tóc ngắn"],
+    ["wavy", "Tóc xoăn"],
+    ["spiky", "Tóc dựng"],
+    ["long", "Tóc dài"],
+    ["bob", "Tóc ngang vai"],
+    ["ponytail", "Đuôi ngựa"],
+    ["parted", "Rẽ ngôi"],
+    ["twin", "Tóc bím đôi"],
+    ["pigtails", "Buộc hai chùm"],
+    ["curl", "Chỏm xoăn"],
+  ],
+  hat: [
+    ["nonla", "Nón lá"],
+    ["cap", "Mũ lưỡi trai"],
+    ["sunhat", "Nón vành rộng"],
+    ["headband", "Tai nghe"],
+    ["bow", "Nơ lụa"],
+    ["beret", "Mũ nồi"],
+    ["crown", "Vương miện"],
+    ["fedora", "Mũ phớt"],
+    ["flower_crown", "Vòng hoa"],
+    ["propeller", "Chong chóng"],
+    ["dino", "Mũ khủng long"],
+    ["bunny", "Mũ tai thỏ"],
+    ["bear", "Mũ tai gấu"],
+    ["none", "Không đội mũ"],
+  ],
+  acc: [
+    ["fan", "Giỏ mây"],
+    ["glasses", "Mắt kính"],
+    ["bag", "Túi đeo"],
+    ["camera", "Máy ảnh"],
+    ["flower", "Hoa cài áo"],
+    ["scarf", "Khăn quàng"],
+    ["star", "Huy hiệu sao"],
+    ["tie", "Cà vạt"],
+    ["heart", "Túi tim"],
+    ["balloon", "Kẹo que"],
+    ["cape", "Áo choàng"],
+    ["ribbon", "Nơ cổ"],
+    ["bib", "Yếm xinh"],
+    ["none", "Không phụ kiện"],
+  ],
+};
+export const DEFAULT_LOOKS = [
+  { body: "adult", hair: "bun", hat: "nonla", acc: "fan" }, // Mẹ
+  { body: "tall", hair: "short", hat: "cap", acc: "glasses" }, // Xuân Vũ
+  { body: "adult", hair: "wavy", hat: "sunhat", acc: "bag" }, // Bích Thủy
+  { body: "tall", hair: "spiky", hat: "headband", acc: "camera" }, // Thế Duy
+  { body: "adult", hair: "long", hat: "bow", acc: "flower" }, // Ngọc Trân
+  { body: "adult", hair: "bob", hat: "beret", acc: "scarf" }, // Thạch Mai
+  { body: "adult", hair: "ponytail", hat: "crown", acc: "star" }, // Cẩm Tú
+  { body: "tall", hair: "parted", hat: "fedora", acc: "tie" }, // Công Tâm
+  { body: "adult", hair: "twin", hat: "flower_crown", acc: "heart" }, // Thùy Vy
+  { body: "kid", hair: "spiky", hat: "propeller", acc: "balloon" }, // Xíu
+  { body: "kid", hair: "short", hat: "dino", acc: "cape" }, // Rin
+  { body: "toddler", hair: "pigtails", hat: "bunny", acc: "ribbon" }, // Châu
+  { body: "toddler", hair: "curl", hat: "bear", acc: "bib" }, // Sữa
+];
+const validLookKeys = Object.fromEntries(
+  Object.entries(LOOK_OPTIONS).map(([k, arr]) => [k, new Set(arr.map((x) => x[0]))]),
+);
+export function normalizeLook(input, id = 0) {
+  const base = DEFAULT_LOOKS[id % DEFAULT_LOOKS.length] ?? DEFAULT_LOOKS[0];
+  if (!input || typeof input !== "object") return { ...base };
+  return {
+    body: validLookKeys.body.has(input.body) ? input.body : base.body,
+    hair: validLookKeys.hair.has(input.hair) ? input.hair : base.hair,
+    hat: validLookKeys.hat.has(input.hat) ? input.hat : base.hat,
+    acc: validLookKeys.acc.has(input.acc) ? input.acc : base.acc,
+  };
+}
+export function houseTier(level = 0) {
+  if (level <= 0) return 0;
+  if (level < 5) return 1;
+  if (level < 15) return 2;
+  if (level < 30) return 3;
+  if (level < 50) return 4;
+  if (level < 75) return 5;
+  if (level < 100) return 6;
+  return 7;
+}
 export const regions = [
   "Bến Tre · Châu Thành",
   "Bình Đại",
@@ -561,6 +652,7 @@ function ensurePlayer(s, p, now) {
   if (!p.items) p.items = defaultItems();
   if (!p.buffs) p.buffs = defaultBuffs();
   if (!p.stats) p.stats = defaultStats();
+  if (!p.look) p.look = normalizeLook(null, p.id);
 }
 function addAway(s, p, now, patch) {
   ensurePlayer(s, p, now);
@@ -597,6 +689,7 @@ export function create(start, rules = defaults, rand = null) {
     players: names.map((name, id) => ({
       id,
       name,
+      look: normalizeLook(null, id),
       pos: starts[id],
       cash: rules.cash,
       auto: true,
@@ -621,19 +714,21 @@ function note(p, msg) {
   p.log.unshift(msg);
   p.log.length = Math.min(p.log.length, 15);
 }
-function pushFeed(s, p, text, now, isAuto, kind = "roll") {
+function pushFeed(s, p, text, now, isAuto, kind = "roll", meta = null) {
   ensureWorld(s);
-  s.feed.unshift({
+  const entry = {
     fid: ++s.seq,
     id: p.id,
     name: p.name,
     auto: !!isAuto,
     kind,
     text,
-    pos: p.pos,
+    pos: meta?.lotIdx ?? p.pos,
     at: now,
     reactions: {},
-  });
+  };
+  if (meta) entry.meta = meta;
+  s.feed.unshift(entry);
   s.feed.length = Math.min(s.feed.length, 25);
 }
 function invest(s, p, i, now = Date.now(), isAuto = false) {
@@ -671,6 +766,13 @@ function invest(s, p, i, now = Date.now(), isAuto = false) {
     now,
     isAuto,
     "invest",
+    {
+      lotIdx: i,
+      level: s.lots[i].level,
+      bought: !d,
+      price,
+      discount: useDiscount,
+    },
   );
 }
 function autoInvest(s, p, now) {
@@ -725,6 +827,7 @@ function autoInvest(s, p, now) {
 }
 function move(s, p, now, die, auto) {
   ensurePlayer(s, p, now);
+  const fromPos = p.pos;
   p.dice = [die(), die()];
   p.rolls++;
   const eff = auto ? 0.8 : staminaRate(p.stamina);
@@ -735,6 +838,9 @@ function move(s, p, now, die, auto) {
     bonusGain = 0,
     penaltyLoss = 0,
     rentOut = 0,
+    ownerId = null,
+    shielded = false,
+    cardMeta = null,
     msg = "";
   for (let n = steps; n; n--) {
     p.pos = (p.pos + 1) % 96;
@@ -751,8 +857,10 @@ function move(s, p, now, die, auto) {
     t = tiles[i];
   if (d && d.id !== p.id) {
     const owner = s.players[d.id];
+    ownerId = owner.id;
     if (p.buffs.shield) {
       p.buffs.shield = false;
+      shielded = true;
       msg += "Khiên miễn thuê của " + owner.name;
       note(owner, p.name + " dùng khiên tại " + t.place);
     } else {
@@ -783,6 +891,14 @@ function move(s, p, now, die, auto) {
       stamina: card.stamina || 0,
       at: now,
     };
+    cardMeta = {
+      kind: "chance",
+      title: card.title,
+      desc: card.desc,
+      cash: gain,
+      item: card.item || null,
+      stamina: card.stamina || 0,
+    };
     msg += card.title;
   } else if (t.type === "Biến cố") {
     const idx = (die() + die() + p.rolls) % RISK_CARDS.length;
@@ -795,6 +911,12 @@ function move(s, p, now, die, auto) {
       desc: card.desc,
       cash: card.cash,
       at: now,
+    };
+    cardMeta = {
+      kind: "risk",
+      title: card.title,
+      desc: card.desc,
+      cash: card.cash,
     };
     msg += card.title;
   }
@@ -837,6 +959,18 @@ function move(s, p, now, die, auto) {
     now,
     auto,
     "roll",
+    {
+      from: fromPos,
+      to: p.pos,
+      steps,
+      dice: [...p.dice],
+      delta,
+      salary: salaryGain,
+      rent: rentOut,
+      ownerId,
+      shielded,
+      card: cardMeta,
+    },
   );
   if (auto) autoInvest(s, p, now);
 }
@@ -889,7 +1023,10 @@ export function act(s, id, a, now, die) {
   ensureWorld(s);
   const p = s.players[id];
   ensurePlayer(s, p, now);
-  if (a.kind === "auto" && typeof a.on === "boolean") {
+  if (a.kind === "set_look" && a.look && typeof a.look === "object") {
+    p.look = normalizeLook(a.look, id);
+    p.lastSeen = now;
+  } else if (a.kind === "auto" && typeof a.on === "boolean") {
     p.auto = a.on;
     if (a.autoCfg) p.autoCfg = normalizeAutoCfg(a.autoCfg, p.autoCfg);
   } else if (a.kind === "auto_cfg" && a.autoCfg) {
@@ -915,6 +1052,19 @@ export function act(s, id, a, now, die) {
         q.reward +
         (q.item ? " +1 " + ITEM_DEFS[q.item].name : ""),
     );
+    pushFeed(
+      s,
+      p,
+      "nhận thưởng nhiệm vụ " +
+        q.title +
+        " (+" +
+        q.reward.toLocaleString("vi-VN") +
+        " xu)",
+      now,
+      false,
+      "quest",
+      { qid: q.id, reward: q.reward, item: q.item || null },
+    );
     p.lastSeen = now;
   } else if (a.kind === "use_item" && typeof a.itemId === "string") {
     const def = ITEM_DEFS[a.itemId];
@@ -934,6 +1084,15 @@ export function act(s, id, a, now, die) {
     }
     p.items[a.itemId]--;
     note(p, "Dùng vật phẩm · " + def.icon + " " + def.name);
+    pushFeed(
+      s,
+      p,
+      "dùng " + def.icon + " " + def.name,
+      now,
+      false,
+      "item",
+      { itemId: a.itemId, icon: def.icon },
+    );
     p.lastSeen = now;
   } else if (a.kind === "roll") {
     p.auto = false;
@@ -998,6 +1157,7 @@ export function act(s, id, a, now, die) {
       now,
       false,
       "gift",
+      { toId: target.id, toPos: target.pos, amount, note: msg },
     );
     p.lastSeen = now;
   } else if (a.kind === "market_list") {
@@ -1041,6 +1201,7 @@ export function act(s, id, a, now, die) {
       now,
       false,
       "market",
+      { sub: "list", lotIdx: i, level: lot.level, price },
     );
     p.lastSeen = now;
   } else if (a.kind === "market_cancel") {
@@ -1083,6 +1244,13 @@ export function act(s, id, a, now, die) {
       now,
       false,
       "market",
+      {
+        sub: "buy",
+        lotIdx: listing.lotIdx,
+        level: lot.level,
+        price: listing.askPrice,
+        peerId: seller.id,
+      },
     );
     p.lastSeen = now;
   } else if (a.kind === "project_contribute") {
@@ -1136,10 +1304,19 @@ export function act(s, id, a, now, die) {
         now,
         false,
         "project",
+        {
+          projectId: proj.id,
+          projectName: doneName,
+          amount: used,
+          rewardCash,
+          done: true,
+          pct: 100,
+        },
       );
       const nextProj = makeProject(proj.idx + 1);
       s.project = { ...nextProj, completed: proj.completed };
     } else {
+      const pct = Math.floor((proj.current / proj.target) * 100);
       pushFeed(
         s,
         p,
@@ -1148,11 +1325,18 @@ export function act(s, id, a, now, die) {
           " xu xây " +
           proj.name +
           " (" +
-          Math.floor((proj.current / proj.target) * 100) +
+          pct +
           "%)",
         now,
         false,
         "project",
+        {
+          projectId: proj.id,
+          projectName: proj.name,
+          amount: used,
+          done: false,
+          pct,
+        },
       );
     }
     p.lastSeen = now;
