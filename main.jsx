@@ -63,6 +63,73 @@ const icons = [
   "M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2M9 12l2 2 4-4",
   "M12 3v3M5 7h14q2 0 2 3v7q0 3-2 3H5q-2 0-2-3v-7q0-3 2-3zM8 11v2m8-2v2m-6 3h4",
 ];
+function vnAutoMood() {
+  const hr = Number(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Ho_Chi_Minh",
+      hour: "2-digit",
+      hour12: false,
+    }).format(new Date()),
+  );
+  if (hr >= 6 && hr < 17) return "day";
+  if (hr >= 17 && hr < 19) return "dusk";
+  return "night";
+}
+function HudStatIcon({ kind }) {
+  if (kind === "cash")
+    return (
+      <svg className="hudIco" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
+        <circle cx="10" cy="10" r="8.2" fill="#ffd43b" stroke="#b57c00" strokeWidth="1.4" />
+        <circle cx="10" cy="10" r="5.6" fill="none" stroke="#fff3bf" strokeWidth="1" />
+        <text x="10" y="13.2" textAnchor="middle" fontSize="8.8" fontWeight="900" fill="#7a4b00">
+          ₫
+        </text>
+      </svg>
+    );
+  if (kind === "net")
+    return (
+      <svg className="hudIco" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
+        <path d="M5.5 3.5h9l3.5 5L10 17 2 8.5z" fill="#63e6be" stroke="#087f5b" strokeWidth="1.3" strokeLinejoin="round" />
+        <path d="M2 8.5h16M7 3.5l3 13.5 3-13.5" fill="none" stroke="#e6fcf5" strokeWidth="1" strokeLinejoin="round" />
+      </svg>
+    );
+  if (kind === "rank")
+    return (
+      <svg className="hudIco" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
+        <path d="M6 3h8v4.5a4 4 0 0 1-8 0z" fill="#ffc078" stroke="#c2410c" strokeWidth="1.2" />
+        <path d="M6 4.5H3.5v1.3a2.5 2.5 0 0 0 2.5 2.5M14 4.5h2.5v1.3a2.5 2.5 0 0 1-2.5 2.5M10 11.5v3.5M6.8 16.5h6.4" fill="none" stroke="#ffe8cc" strokeWidth="1.4" strokeLinecap="round" />
+      </svg>
+    );
+  return (
+    <svg className="hudIco" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
+      <path d="M11.3 2.2 4.5 11h5l-.8 6.8 6.8-8.8h-5z" fill="#8ce99a" stroke="#1b7a3d" strokeWidth="1.2" strokeLinejoin="round" />
+    </svg>
+  );
+}
+function renderNoticeParts(text) {
+  if (!text) return null;
+  const segments = text.split(" · ");
+  return segments.map((seg, idx) => {
+    const tokens = seg.split(/([+\-−]\d[\d.]*)/g);
+    const cls = idx === 0 && segments.length > 1 ? "nPlace" : "nDesc";
+    return (
+      <React.Fragment key={idx}>
+        {idx > 0 && <span className="nSep"> · </span>}
+        <span className={cls}>
+          {tokens.map((tok, k) =>
+            /^[+\-−]\d/.test(tok) ? (
+              <b key={k} className={tok[0] === "+" ? "nPos" : "nNeg"}>
+                {tok}
+              </b>
+            ) : (
+              tok
+            ),
+          )}
+        </span>
+      </React.Fragment>
+    );
+  });
+}
 async function api(path, data = {}) {
   const r = await fetch(import.meta.env.BASE_URL + "api/" + path, {
     method: "POST",
@@ -480,7 +547,23 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
     [diceToast, setDiceToast] = useState(false),
     [cardToast, setCardToast] = useState(null),
     [floats, setFloats] = useState([]),
-    [celebrate, setCelebrate] = useState(null);
+    [celebrate, setCelebrate] = useState(null),
+    [moodPref, setMoodPref] = useState("auto");
+  const activeMood = moodPref === "auto" ? vnAutoMood() : moodPref;
+  const cycleMood = () => {
+    const order = ["auto", "day", "dusk", "night"];
+    setMoodPref(order[(order.indexOf(moodPref) + 1) % order.length]);
+  };
+  const moodIcon =
+    activeMood === "night" ? "🌙" : activeMood === "dusk" ? "🌅" : "☀️";
+  const moodLabel =
+    moodPref === "auto"
+      ? "Tự động"
+      : moodPref === "night"
+        ? "Đêm"
+        : moodPref === "dusk"
+          ? "Chiều"
+          : "Ngày";
   const prevCashRef = useRef(p.cash);
   const prevRollsRef = useRef(p.rolls);
   const lastCardAtRef = useRef(p.lastCard?.at ?? 0);
@@ -675,81 +758,115 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
     run({ kind: "auto_cfg", autoCfg: nextCfg });
   };
   return (
-    <main className="game">
-      <header>
-        <button
-          type="button"
-          className="meHeadBtn"
-          onClick={() => setShowLook(true)}
-          title="Chạm để chỉnh ngoại hình nhân vật"
-        >
-          {face(id)} <span>{p.name}</span>
-        </button>
-        <small className="timer">
-          {!live
-            ? "Đang kết nối…"
-            : s.paused
-              ? "TẠM DỪNG"
-              : left
-                ? (s.trial ? "THỬ " : "CÒN ") +
-                  [
-                    Math.floor(left / 3600),
-                    Math.floor(left / 60) % 60,
-                    left % 60,
-                  ]
-                    .map((x) => ("0" + x).slice(-2))
-                    .join(":")
-                : "ĐÃ CHỐT HẠNG"}
-        </small>
-        <span className="headActions">
-          <button
-            type="button"
-            className="soundBtn"
-            aria-label={soundOn ? "Tắt âm thanh" : "Bật âm thanh"}
-            title={soundOn ? "Đang bật âm thanh" : "Đang tắt âm thanh"}
-            onClick={() => setSoundOn(toggleSound())}
+    <main className={"game" + (tab === 0 ? " isMapTab" : " isListTab")}>
+      <div className="topHud">
+        <header>
+          <span className="headLeft">
+            <button
+              type="button"
+              className="meHeadBtn"
+              onClick={() => setShowLook(true)}
+              title="Chạm để chỉnh ngoại hình nhân vật"
+            >
+              {face(id)} <span>{p.name}</span>
+            </button>
+            {(buffs.shield || buffs.discount || buffs.lucky > 0) && (
+              <span className="buffIcons" aria-label="Hiệu ứng đang bật">
+                {buffs.shield && <i title="Khiên bảo vệ bật">🛡️</i>}
+                {buffs.discount && <i title="Giảm 20% phí xây/mua">🎟️</i>}
+                {buffs.lucky > 0 && (
+                  <i title={`May mắn ×${buffs.lucky}`}>🍀{buffs.lucky}</i>
+                )}
+              </span>
+            )}
+          </span>
+          <small className="timer">
+            {!live
+              ? "Đang nối…"
+              : s.paused
+                ? "TẠM DỪNG"
+                : left
+                  ? (s.trial ? "THỬ " : "CÒN ") +
+                    [
+                      Math.floor(left / 3600),
+                      Math.floor(left / 60) % 60,
+                      left % 60,
+                    ]
+                      .map((x) => ("0" + x).slice(-2))
+                      .join(":")
+                  : "CHỐT HẠNG"}
+          </small>
+          <span className="headActions">
+            {tab === 0 && (
+              <button
+                type="button"
+                className="iconHeadBtn"
+                onClick={cycleMood}
+                title={`Ánh sáng bản đồ: ${moodLabel} (chạm để đổi)`}
+                aria-label="Ánh sáng bản đồ"
+              >
+                {moodIcon}
+              </button>
+            )}
+            <button
+              type="button"
+              className="iconHeadBtn soundBtn"
+              aria-label={soundOn ? "Tắt âm thanh" : "Bật âm thanh"}
+              title={soundOn ? "Đang bật âm thanh" : "Đang tắt âm thanh"}
+              onClick={() => setSoundOn(toggleSound())}
+            >
+              {soundOn ? "🔊" : "🔇"}
+            </button>
+            <button
+              className="exitBtn"
+              onClick={async () => {
+                await api("logout");
+                location.reload();
+              }}
+            >
+              Thoát
+            </button>
+          </span>
+        </header>
+        <div className="stats" aria-label="Chỉ số người chơi">
+          <span
+            className={"statItem cash" + (cashAnim.flash ? " statFlash " + cashAnim.flash : "")}
+            title="Tiền mặt"
+            aria-label={`Tiền mặt ${money(cashAnim.val)} xu`}
           >
-            {soundOn ? "🔊" : "🔇"}
-          </button>
-          <button
-            onClick={async () => {
-              await api("logout");
-              location.reload();
-            }}
+            <HudStatIcon kind="cash" />
+            <b>{money(cashAnim.val)}</b>
+          </span>
+          <span
+            className={"statItem net" + (netAnim.flash ? " statFlash " + netAnim.flash : "")}
+            title="Tài sản ròng"
+            aria-label={`Tài sản ròng ${money(netAnim.val)} xu`}
           >
-            Thoát
-          </button>
-        </span>
-      </header>
-      <div className="stats">
-        <span className={cashAnim.flash ? "statFlash " + cashAnim.flash : ""}>
-          Tiền mặt<b>{money(cashAnim.val)} xu</b>
-        </span>
-        <span className={netAnim.flash ? "statFlash " + netAnim.flash : ""}>
-          Tài sản ròng<b>{money(netAnim.val)}</b>
-        </span>
-        <span>
-          Hạng
-          <b>
-            #{ranked.filter((a) => total(s, a.id) > total(s, id)).length + 1}
-          </b>
-        </span>
-        <span>
-          Thể lực
-          <b>
-            ⚡{stamina} · {effPct}%
-          </b>
-        </span>
+            <HudStatIcon kind="net" />
+            <b>{money(netAnim.val)}</b>
+          </span>
+          <span
+            className="statItem rank"
+            title="Thứ hạng"
+            aria-label={`Hạng ${ranked.filter((a) => total(s, a.id) > total(s, id)).length + 1}`}
+          >
+            <HudStatIcon kind="rank" />
+            <b>#{ranked.filter((a) => total(s, a.id) > total(s, id)).length + 1}</b>
+          </span>
+          <span
+            className="statItem stamina"
+            title="Thể lực"
+            aria-label={`Thể lực ${stamina}, hiệu suất ${effPct}%`}
+          >
+            <HudStatIcon kind="stamina" />
+            <b>
+              {stamina}·{effPct}%
+            </b>
+          </span>
+        </div>
       </div>
       <FloatingDeltas items={floats} />
       <ConfettiBurst burstKey={celebrate?.key} banner={celebrate?.banner} />
-      {(buffs.shield || buffs.discount || buffs.lucky > 0) && (
-        <div className="buffBar">
-          {buffs.shield && <span>🛡️ Khiên bật</span>}
-          {buffs.discount && <span>🎟️ Giảm 20%</span>}
-          {buffs.lucky > 0 && <span>🍀 May mắn ×{buffs.lucky}</span>}
-        </div>
-      )}
       {tab === 0 ? (
         <>
           <div className="mapWrap">
@@ -763,6 +880,7 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
                 profiles,
                 online,
                 topIconByPlayer,
+                activeMood,
                 onBusts: setBusts,
                 onInspectMember: setInspectedId,
                 onMapFx: handleMapFx,
@@ -838,28 +956,57 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
             })()}
           </div>
           <article className="panel">
-            <small>
-              Ô {i}　·　{t.region}
-            </small>
-            <h2>
-              {t.place}{" "}
+            <div className="panelHead">
+              <div className="panelTitle">
+                <small className="tileNo">Ô {i}</small>
+                <h2 title={t.place}>{t.place}</h2>
+                <span className="tileRegion">{t.region}</span>
+              </div>
               {selected !== null && (
-                <button onClick={() => pick(null)}>Về ô {p.pos}</button>
+                <button className="backPosBtn" onClick={() => pick(null)}>
+                  Về ô {p.pos}
+                </button>
               )}
-            </h2>
+            </div>
             {t.price ? (
-              <div className="row">
-                <span>
-                  {t.name} ·{" "}
-                  {d ? s.players[d.id].name + " · Cấp " + d.level : "Đất trống"}
-                  {listing && " · Đang rao"}
-                  <br />
-                  Thuê {money(rent(i, d?.level || 0, s))}
-                  {listing && " · Giá hệ thống " + money(value(i, d?.level || 0, s))}
-                </span>
+              <div className="row lotSummary">
+                <div className="lotMeta">
+                  <span className="metaType">{t.name}</span>
+                  <span className="metaSep">·</span>
+                  {d ? (
+                    <span
+                      className="metaOwner"
+                      style={{ color: colors[d.id] }}
+                    >
+                      <i
+                        className="ownerDot"
+                        style={{ background: colors[d.id] }}
+                      />
+                      {s.players[d.id].name}
+                    </span>
+                  ) : (
+                    <span className="metaEmpty">Đất trống</span>
+                  )}
+                  {d && (
+                    <>
+                      <span className="metaSep">·</span>
+                      <span className="metaLevel">Cấp {d.level}</span>
+                    </>
+                  )}
+                  <span className="metaSep">·</span>
+                  <span
+                    className={
+                      "metaRent " +
+                      (d?.id === id ? "mine" : d ? "other" : "free")
+                    }
+                  >
+                    Thuê {money(rent(i, d?.level || 0, s))}
+                  </span>
+                  {listing && <span className="metaListed">Đang rao</span>}
+                </div>
                 {listing && listing.sellerId !== id ? (
                   <button
-                    className="buy"
+                    className="buy lotActBtn"
                     disabled={disabled || p.cash < listing.askPrice}
                     onClick={() => run({ kind: "market_buy", lid: listing.lid })}
                   >
@@ -867,36 +1014,53 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
                   </button>
                 ) : (!d && i === p.pos) || (d?.id === id && d.level < 100) ? (
                   <button
-                    className="buy"
+                    className="buy lotActBtn"
                     disabled={disabled}
                     onClick={() =>
                       run({ kind: "invest", i, level: d?.level ?? -1 })
                     }
                   >
-                    {d ? "Xây +1" : "Mua"} ·{" "}
-                    {money(finalInvestPrice)}
+                    {d ? "Xây +1" : "Mua"} · {money(finalInvestPrice)}
                     {buffs.discount ? " (−20%)" : ""}
                   </button>
                 ) : (
-                  <b>{money(value(i, d?.level || 0, s))} xu</b>
+                  <b className="metaPrice">
+                    {money(value(i, d?.level || 0, s))} xu
+                  </b>
                 )}
               </div>
             ) : (
-              <p>
-                {t.type} ·{" "}
-                {i === 0
-                  ? "Xuất phát"
-                  : t.type === "Cơ hội"
-                    ? "Rút thẻ Cơ hội gia đình"
-                    : t.type === "Biến cố"
-                      ? "Rút thẻ Biến cố bất ngờ"
-                      : "+" +
-                        money((s.rules ?? defaults).salary) +
-                        " xu nếu đủ 30 phút"}
+              <p className="specialMeta">
+                <span
+                  className={
+                    "metaType " +
+                    (t.type === "Cơ hội"
+                      ? "chance"
+                      : t.type === "Biến cố"
+                        ? "risk"
+                        : "salary")
+                  }
+                >
+                  {t.type}
+                </span>
+                <span className="metaSep"> · </span>
+                <span className="metaSpecialDesc">
+                  {i === 0
+                    ? "Xuất phát"
+                    : t.type === "Cơ hội"
+                      ? "Rút thẻ Cơ hội gia đình"
+                      : t.type === "Biến cố"
+                        ? "Rút thẻ Biến cố bất ngờ"
+                        : "+" +
+                          money((s.rules ?? defaults).salary) +
+                          " xu nếu đủ 30 phút"}
+                </span>
               </p>
             )}
             <p className="notice" aria-live="polite">
-              {p.log[0] || "Kéo bản đồ, chụm hai ngón để thu phóng."}
+              {renderNoticeParts(
+                p.log[0] || "Kéo bản đồ, chụm hai ngón để thu phóng.",
+              )}
             </p>
             <button
               disabled={disabled}

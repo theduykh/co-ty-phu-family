@@ -67,6 +67,7 @@ export const LOOK_OPTIONS = {
   acc: [
     ["fan", "Giỏ mây"],
     ["glasses", "Mắt kính"],
+    ["shades", "Kính râm"],
     ["bag", "Túi đeo"],
     ["camera", "Máy ảnh"],
     ["flower", "Hoa cài áo"],
@@ -82,19 +83,19 @@ export const LOOK_OPTIONS = {
   ],
 };
 export const DEFAULT_LOOKS = [
-  { body: "adult", hair: "bun", hat: "nonla", acc: "fan" }, // Mẹ
-  { body: "tall", hair: "short", hat: "cap", acc: "glasses" }, // Xuân Vũ
-  { body: "adult", hair: "wavy", hat: "sunhat", acc: "bag" }, // Bích Thủy
-  { body: "tall", hair: "spiky", hat: "headband", acc: "camera" }, // Thế Duy
-  { body: "adult", hair: "long", hat: "bow", acc: "flower" }, // Ngọc Trân
-  { body: "adult", hair: "bob", hat: "beret", acc: "scarf" }, // Thạch Mai
-  { body: "adult", hair: "ponytail", hat: "crown", acc: "star" }, // Cẩm Tú
-  { body: "tall", hair: "parted", hat: "fedora", acc: "tie" }, // Công Tâm
-  { body: "adult", hair: "twin", hat: "flower_crown", acc: "heart" }, // Thùy Vy
-  { body: "kid", hair: "spiky", hat: "propeller", acc: "balloon" }, // Xíu
-  { body: "kid", hair: "short", hat: "dino", acc: "cape" }, // Rin
-  { body: "toddler", hair: "pigtails", hat: "bunny", acc: "ribbon" }, // Châu
-  { body: "toddler", hair: "curl", hat: "bear", acc: "bib" }, // Sữa
+  { body: "adult", hair: "wavy", hat: "none", acc: "flower" }, // Mẹ
+  { body: "tall", hair: "short", hat: "cap", acc: "none" }, // Xuân Vũ
+  { body: "adult", hair: "long", hat: "none", acc: "none" }, // Bích Thủy
+  { body: "tall", hair: "parted", hat: "none", acc: "shades" }, // Thế Duy
+  { body: "adult", hair: "wavy", hat: "none", acc: "none" }, // Ngọc Trân
+  { body: "adult", hair: "bob", hat: "none", acc: "bag" }, // Thạch Mai
+  { body: "adult", hair: "long", hat: "none", acc: "flower" }, // Cẩm Tú
+  { body: "tall", hair: "parted", hat: "fedora", acc: "tie" }, // Công Tâm (chưa có ảnh gốc - giữ nguyên)
+  { body: "adult", hair: "twin", hat: "flower_crown", acc: "heart" }, // Thùy Vy (chưa có ảnh gốc - giữ nguyên)
+  { body: "kid", hair: "spiky", hat: "propeller", acc: "balloon" }, // Xíu (chưa có ảnh gốc - giữ nguyên)
+  { body: "kid", hair: "short", hat: "none", acc: "glasses" }, // Rin
+  { body: "kid", hair: "bob", hat: "none", acc: "ribbon" }, // Châu
+  { body: "toddler", hair: "short", hat: "none", acc: "none" }, // Sữa
 ];
 const validLookKeys = Object.fromEntries(
   Object.entries(LOOK_OPTIONS).map(([k, arr]) => [k, new Set(arr.map((x) => x[0]))]),

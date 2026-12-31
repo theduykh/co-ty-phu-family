@@ -286,6 +286,7 @@ function Board({
   profiles,
   online = [],
   topIconByPlayer = {},
+  activeMood: activeMoodProp,
   onBusts,
   onInspectMember,
   onMapFx,
@@ -299,8 +300,7 @@ function Board({
   const [size, resize] = useState({ w: 360, h: 400 }),
     [view, set] = useState({ x: target.x, y: target.y, z: home }),
     [assets, ready] = useState(null),
-    [chars, setChars] = useState(null),
-    [moodPref, setMoodPref] = useState("auto");
+    [chars, setChars] = useState(null);
 
   // Peer step-by-step animated positions & live map choreography
   const [peerPos, setPeerPos] = useState(() => s.players.map((pl) => pl.pos));
@@ -316,7 +316,7 @@ function Board({
   const { w, h } = size;
   const overview = Math.min(w / 825, h / 575);
   const wide = view.z < 1;
-  const activeMood = moodPref === "auto" ? vnAutoMood() : moodPref;
+  const activeMood = activeMoodProp || vnAutoMood();
   const isNight = activeMood === "night";
   const isDusk = activeMood === "dusk";
 
@@ -743,22 +743,6 @@ function Board({
     onInspectMember?.(null);
     focus(p);
   }
-  const cycleMood = () => {
-    const order = ["auto", "day", "dusk", "night"];
-    setMoodPref(order[(order.indexOf(moodPref) + 1) % order.length]);
-  };
-  const moodIcon =
-    moodPref === "auto"
-      ? activeMood === "night"
-        ? "🌙"
-        : activeMood === "dusk"
-          ? "🌅"
-          : "☀️"
-      : moodPref === "night"
-        ? "🌙"
-        : moodPref === "dusk"
-          ? "🌅"
-          : "☀️";
 
   const tx = w / 2 - (view.x + 100) * view.z,
     ty = h / 2 - view.y * view.z;
@@ -1219,26 +1203,6 @@ function Board({
         </svg>
       </div>
 
-      <button
-        type="button"
-        className="moodBtn"
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={cycleMood}
-        title="Đổi ánh sáng bản đồ (Tự động / Ngày / Hoàng hôn / Đêm)"
-        aria-label="Ánh sáng bản đồ"
-      >
-        {moodIcon}
-        <span>
-          {moodPref === "auto"
-            ? "Tự động"
-            : moodPref === "night"
-              ? "Đêm"
-              : moodPref === "dusk"
-                ? "Chiều"
-                : "Ngày"}
-        </span>
-      </button>
-
       <div className="mapTools" onPointerDown={(e) => e.stopPropagation()}>
         <button aria-label="Toàn cảnh" onClick={all}>
           <svg
@@ -1269,24 +1233,20 @@ function Board({
         </button>
         <button aria-label="Về vị trí" onClick={back}>
           <svg
-            width="24"
-            height="24"
+            width="22"
+            height="22"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="2"
+            strokeWidth="2.3"
           >
-            <circle cx="12" cy="12" r="8" />
-            <circle cx="12" cy="12" r="2.5" fill="currentColor" />
-            <path d="M12 0v4m0 16v4M0 12h4m16 0h4" />
+            <circle cx="12" cy="12" r="7.5" />
+            <circle cx="12" cy="12" r="2.3" fill="currentColor" />
+            <path d="M12 1v3.5m0 15V23M1 12h3.5m15 0H23" />
           </svg>
         </button>
       </div>
-      <div className="place">
-        {wide
-          ? "Bến Tre · 96 ô"
-          : "Ô " + (selected ?? step) + " · " + target.place}
-      </div>
+      {wide && <div className="place overviewLabel">Bến Tre · 96 ô</div>}
     </section>
   );
 }

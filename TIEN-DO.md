@@ -1,8 +1,8 @@
 # Tiến độ Đại Gia Đình · Bến Tre
 
-**Cập nhật 31/12/2026 · Giai đoạn 4 (Cảm giác chơi, 13 Nhân vật Chibi 3D & Bản đồ Sống động) đã triển khai lên VPS.** [Bàn chơi](https://pageviet.xyz/nam-luyen-family-game) · [Quản trị trên điện thoại](https://pageviet.xyz/nam-luyen-family-game/admin).
+**Cập nhật 31/12/2026 · Giai đoạn 5 (Tối ưu Game Hub & Mở rộng không gian bản đồ) đã triển khai lên VPS.** [Bàn chơi](https://pageviet.xyz/nam-luyen-family-game) · [Quản trị trên điện thoại](https://pageviet.xyz/nam-luyen-family-game/admin).
 
-**Việc tiếp theo** là theo dõi trải nghiệm mùa chơi của 13 thành viên và lên kế hoạch Giai đoạn 5 (Chiều sâu Gameplay & Chiến thuật).
+**Việc tiếp theo** là theo dõi trải nghiệm Game Hub mới của 13 thành viên trên điện thoại thật và chuẩn bị giai đoạn gameplay nâng cao tiếp theo.
 
 > Từ bản quản trị, chủ nhà mở mùa mới. Tạo mùa thử sẽ tạm dừng mùa chính và chuyển tất cả thành viên sang bàn thử.
 
@@ -42,12 +42,13 @@
 | Giai đoạn | Công việc ưu tiên |
 | --- | --- |
 | 4 · Cảm giác chơi & Thế giới sống động | **Đã triển khai lên VPS:** 13 nhân vật 3D Chibi & Avatar riêng, hiển thị 13 model trên map, diễn hoạt hành động trực tiếp & ủy thác, hiệu ứng mọi hoạt động + âm thanh Web Audio, 4 vùng sinh thái + 8 bậc nhà + dự án chung + Ngày/Hoàng hôn/Đêm. |
-| 5 · Chiều sâu Gameplay & Chiến thuật | Combo sở hữu theo khu/vùng, chuyên môn hóa công trình từ cấp 10 (Khách sạn, Văn phòng, Thương mại, Du lịch), giảm phí khi đứng đúng lô + nâng nhiều cấp một lần, sự kiện toàn thành phố theo khung giờ (Giờ vàng, Ngày xây dựng, Lễ hội biển), đấu giá lô hiếm & minigame sự kiện. |
+| 5 · Tối ưu Game Hub & Không gian bản đồ | **Đã triển khai lên VPS:** Bỏ nền Top HUD (overlay trong suốt trên map + icon SVG màu cho tiền mặt/tài sản/hạng/thể lực), bỏ nền các nút điều khiển map, thu gọn Hub trên/dưới (+không gian bản đồ) và phân màu ngữ nghĩa cho từng thuộc tính ở Hub dưới. |
 
 ## Nhật ký
 
 | Ngày | Thay đổi | Việc tiếp theo |
 | --- | --- | --- |
+| 31/12/2026 | Triển khai Giai đoạn 5 lên VPS (`release.tar.gz`, đã sao lưu SQLite bằng `backup.sh` và giữ nguyên mùa đang chạy của 13 thành viên): Top HUD trong suốt nổi trên bản đồ với icon SVG cho tiền mặt/tài sản/hạng/thể lực, gộp icon ánh sáng & buff lên header, bỏ nền cụm nút điều khiển map, thu gọn Hub dưới & thanh tab, phân màu ngữ nghĩa cho từng thuộc tính lô đất và số `+/-` trong nhật ký; xác minh HTTPS 200 cho game, admin, `/api/lobby` và bundle mới | Theo dõi trải nghiệm thực tế trên điện thoại thật |
 | 31/12/2026 | Triển khai Giai đoạn 4 lên VPS (`phase4-release.tar.gz`, đã sao lưu SQLite và giữ nguyên mùa đang chạy của 13 thành viên): Atlas 2048×2048, 13 model Chibi 3D & chân dung Avatar riêng (tùy chỉnh trong bàn chơi & `/admin`), hiển thị cả 13 model trên bản đồ kèm thẻ tên & trạng thái trực tuyến, `Actor Director` diễn hoạt bước đi/bong bóng/xu bay cho cả online lẫn ủy thác, hiệu ứng toàn bộ hoạt động + âm thanh Web Audio, cảnh quan 4 vùng sinh thái Bến Tre + 8 bậc kiến trúc nhà + công trình dự án chung + sóng biển/sông/mây/cò + Ngày/Hoàng hôn/Đêm; xác minh HTTPS 200 cho game, admin và `/api/lobby` | Theo dõi mùa chơi của 13 thành viên và chuẩn bị Giai đoạn 5 (Gameplay nâng cao) |
 | 31/12/2026 | Chốt 13 thành viên gia đình, xác nhận kiểm thử thành công Giai đoạn 3 trên điện thoại thật, khép lại Giai đoạn 3 | Lên kế hoạch và triển khai Giai đoạn 4 (Cảm giác chơi & Bản đồ sống động) |
 | 31/12/2026 | Triển khai Giai đoạn 3 (Gia đình): bảng tin 25 tin + thả cảm xúc, tặng xu, chợ đất (rao bán/hủy rao/mua lại), dự án chung hợp tác (Cầu Xứ Dừa → Công viên Ven Sông → Chợ Đêm Bến Tre), 9 danh hiệu gia đình | Nghiệm thu Giai đoạn 3 trên điện thoại thật |

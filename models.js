@@ -2,19 +2,19 @@ import * as T from "three";
 import { colors, DEFAULT_LOOKS, normalizeLook } from "./game.js";
 
 const HAIR_HEX = [
-  "#2a1b17",
-  "#241c18",
-  "#4a2718",
-  "#1e1816",
-  "#3b1f1a",
-  "#2d221e",
-  "#5a3319",
-  "#231c1a",
-  "#422118",
-  "#3b2416",
-  "#251c17",
-  "#4f2a1d",
-  "#5c3822",
+  "#1e1a1a", // Mẹ (đen tự nhiên)
+  "#23201e", // Xuân Vũ (đen ngắn)
+  "#1e1715", // Bích Thủy (đen thẳng mượt)
+  "#2a2320", // Thế Duy (đen nâu gọn)
+  "#6e5444", // Ngọc Trân (nâu hạt dẻ sáng)
+  "#2d221c", // Thạch Mai (nâu đen đậm)
+  "#2b211e", // Cẩm Tú (nâu đen tự nhiên)
+  "#231c1a", // Công Tâm (giữ nguyên)
+  "#422118", // Thùy Vy (giữ nguyên)
+  "#3b2416", // Xíu (giữ nguyên)
+  "#1c1a19", // Rin (đen nhánh)
+  "#211c19", // Châu (đen nhánh)
+  "#221d1a", // Sữa (đen ngắn bé trai)
 ];
 
 function createToolkit() {
@@ -176,13 +176,19 @@ function buildChibi3D(target, addMesh, id, color, rawLook, pose = "idle") {
   }
   hBox("#9e4332", 0, -2.1, 4.65, 2.2, 0.65, 0.6);
 
-  // Glasses on head
+  // Glasses / Sunglasses on head
   if (st.acc === "glasses") {
     for (const s of [-1, 1]) {
       const g = addMesh(head, "ring", "#1b2836", s * 2.25, 0.25, 4.95, 3.3, 3.3, 1.5);
       g.rotation.y = 0;
     }
     hBox("#1b2836", 0, 0.3, 4.95, 1.4, 0.45, 0.5);
+  } else if (st.acc === "shades") {
+    for (const s of [-1, 1]) {
+      hBox("#14191f", s * 2.35, 0.3, 4.95, 3.8, 2.3, 0.9);
+      hBox("#3d4a58", s * 2.35 - 0.6, 0.85, 5.42, 1.3, 0.45, 0.15);
+    }
+    hBox("#14191f", 0, 0.85, 4.98, 2.2, 0.55, 0.7);
   }
 
   // Hair styles

@@ -2,19 +2,19 @@ import React, { useState, memo } from "react";
 import { colors, LOOK_OPTIONS, normalizeLook } from "./game.js";
 
 const HAIR_COLORS = [
-  "#2a1b17",
-  "#241c18",
-  "#4a2718",
-  "#1e1816",
-  "#3b1f1a",
-  "#2d221e",
-  "#5a3319",
-  "#231c1a",
-  "#422118",
-  "#3b2416",
-  "#251c17",
-  "#4f2a1d",
-  "#5c3822",
+  "#1e1a1a", // Mẹ
+  "#23201e", // Xuân Vũ
+  "#1e1715", // Bích Thủy
+  "#2a2320", // Thế Duy
+  "#6e5444", // Ngọc Trân
+  "#2d221c", // Thạch Mai
+  "#2b211e", // Cẩm Tú
+  "#231c1a", // Công Tâm (giữ nguyên)
+  "#422118", // Thùy Vy (giữ nguyên)
+  "#3b2416", // Xíu (giữ nguyên)
+  "#1c1a19", // Rin
+  "#211c19", // Châu
+  "#221d1a", // Sữa
 ];
 
 // Pure vector SVG Chibi (used both as crisp fallback when WebGL is off and in previews).
@@ -104,12 +104,21 @@ export const ChibiSvg = memo(function ChibiSvg({
         strokeLinecap="round"
       />
 
-      {/* Glasses accessory on face */}
+      {/* Glasses / Sunglasses accessory on face */}
       {st.acc === "glasses" && (
         <g stroke="#1e2d3b" strokeWidth="1.1" fill="#ffffff33">
           <circle cx="-3.8" cy="-10.5" r="2.8" />
           <circle cx="3.8" cy="-10.5" r="2.8" />
           <path d="M-1 -10.5 H1" fill="none" />
+        </g>
+      )}
+      {st.acc === "shades" && (
+        <g>
+          <rect x="-7.4" y="-12.8" width="6.4" height="4.2" rx="1.2" fill="#171f26" />
+          <rect x="1.0" y="-12.8" width="6.4" height="4.2" rx="1.2" fill="#171f26" />
+          <rect x="-1.2" y="-11.6" width="2.4" height="1.1" fill="#171f26" />
+          <path d="M-6.2 -11.9 L-4.1 -11.9" stroke="#7d90a1" strokeWidth="0.9" strokeLinecap="round" />
+          <path d="M2.2 -11.9 L4.3 -11.9" stroke="#7d90a1" strokeWidth="0.9" strokeLinecap="round" />
         </g>
       )}
 
