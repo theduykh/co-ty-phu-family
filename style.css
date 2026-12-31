@@ -145,6 +145,7 @@ header,
   background: #35bfc2;
   user-select: none;
   isolation: isolate;
+  contain: layout paint;
   cursor: grab;
 }
 .world {
@@ -430,12 +431,7 @@ nav button {
     bottom: 0;
   }
 }
-.world canvas {
-  mask-image:
-    linear-gradient(to bottom, transparent, #000 4%, #000 96%, transparent),
-    linear-gradient(to right, transparent, #000 3%, #000 96%, transparent);
-  mask-composite: intersect;
-}
+/* Edge vignette is pre-baked into the offscreen terrain canvas to avoid GPU mask-image cost */
 .game nav button {
   position: relative;
   font-size: 11px;
@@ -1682,7 +1678,8 @@ nav button {
     0 2px 5px rgba(4, 30, 26, 0.72);
 }
 .game.isMapTab .topHud .hudIco {
-  filter: drop-shadow(0 1px 1.5px rgba(4, 30, 26, 0.95));
+  /* Avoid SVG drop-shadow filter pass over animated map */
+  opacity: 0.98;
 }
 .game .topHud header {
   background: transparent;
@@ -1873,14 +1870,13 @@ nav button {
   min-height: 36px;
   height: 36px;
   padding: 0;
-  background: transparent !important;
+  background: rgba(7, 63, 60, 0.42) !important;
   color: #ffffff !important;
   font-size: 24px;
   font-weight: 800;
   line-height: 1;
   border-radius: 50%;
-  filter: drop-shadow(0 1px 2px rgba(4, 30, 26, 0.95))
-    drop-shadow(0 0 4px rgba(4, 30, 26, 0.55));
+  text-shadow: 0 1px 3px rgba(4, 30, 26, 0.9);
 }
 .mapTools button:last-child {
   background: transparent !important;
@@ -2536,12 +2532,11 @@ nav button {
     0 0 0 1px rgba(245, 158, 11, 0.55);
 }
 
-/* Tier 3 Major Modal with dimmed backdrop */
+/* Tier 3 Major Modal with dimmed backdrop (avoid backdrop-filter blur GPU hit on mobile) */
 .rewardBackdrop {
   position: absolute;
   inset: 0;
-  background: rgba(4, 24, 20, 0.56);
-  backdrop-filter: blur(2.5px);
+  background: rgba(4, 24, 20, 0.72);
   display: grid;
   place-items: center;
   padding: 18px;
@@ -2782,4 +2777,19 @@ nav button {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Mobile Eco / Cool Mode: eliminate all idle 60fps infinite animations & software repaints */
+.game.isLiteFx .mapActor:not(.isHop) .actorBody,
+.game.isLiteFx .meAura,
+.game.isLiteFx .seaSurf,
+.game.isLiteFx .riverSpark,
+.game.isLiteFx .beaconGlow,
+.game.isLiteFx .beaconBeam,
+.game.isLiteFx .questBar.shimmer i,
+.game.isLiteFx .pulseClaimBtn {
+  animation: none !important;
+}
+.game.isLiteFx .dieSvg {
+  filter: none;
 }

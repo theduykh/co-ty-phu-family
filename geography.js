@@ -5,7 +5,7 @@ import outline from "./outline.json" with { type: "json" };
 const units = 2.7;
 export const WIDTH = 840 * units,
   HEIGHT = 576 * units,
-  RESOLUTION = 5 / 3;
+  RESOLUTION = 10 / 9;
 export const point = (x, y) => [(x + 100) * units, (y - 44) * units];
 export const coastPoints = outline[0].map(([x, y]) => point(x, y));
 
@@ -250,8 +250,29 @@ export const routes = [
   ...lanes.flatMap((line) => line.slice(1).map((b, i) => [line[i], b])),
 ];
 
-export const nearRoad = (x, y, r) =>
-  routes.some(([a, b]) => distance(x, y, a, b) < r);
+const routeBoxes = routes.map(([a, b]) => ({
+  a,
+  b,
+  left: Math.min(a[0], b[0]),
+  right: Math.max(a[0], b[0]),
+  top: Math.min(a[1], b[1]),
+  bottom: Math.max(a[1], b[1]),
+}));
+
+export const nearRoad = (x, y, r) => {
+  for (let i = 0; i < routeBoxes.length; i++) {
+    const seg = routeBoxes[i];
+    if (
+      x >= seg.left - r &&
+      x <= seg.right + r &&
+      y >= seg.top - r &&
+      y <= seg.bottom + r &&
+      distance(x, y, seg.a, seg.b) < r
+    )
+      return true;
+  }
+  return false;
+};
 
 // Find entry and exit on the actual stroked channel, including oblique spans.
 export const bridges = [];

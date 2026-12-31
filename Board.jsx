@@ -80,8 +80,32 @@ function vnAutoMood() {
   return "night";
 }
 
-const Boats = memo(function Boats({ boats, fallbackSvg }) {
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const mooredSpots = channels
+  .slice(0, 4)
+  .map(({ points }) => points[Math.floor(points.length * 0.48)]);
+
+const Boats = memo(function Boats({ boats, fallbackSvg, lite }) {
+  const reduced =
+    lite || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduced) {
+    return mooredSpots.map(([bx, by], i) => {
+      const img = boats?.[i % (boats?.length || 1)];
+      if (!img && !fallbackSvg) return null;
+      return (
+        <g key={"m-" + i} transform={`translate(${bx} ${by})`}>
+          <ellipse cx="1" cy="1.2" rx="8.8" ry="2.9" fill="#0d525c59" />
+          {img ? (
+            <image href={img} x="-14" y="-19" width="28" height="28" />
+          ) : (
+            <g aria-hidden="true">
+              <path d="M-8 0 Q0 3.5 9 0 L6 -2.6 H-6 Z" fill="#8c4a23" />
+              <ellipse cx="0" cy="-1.8" rx="4.2" ry="2" fill="#e6b86a" />
+            </g>
+          )}
+        </g>
+      );
+    });
+  }
   return rivers.slice(0, 4).map(([path], i) =>
     [0, 1, 2, 3].map((j) => {
       const duration = 82 + i * 9 + (j % 2) * 6,
@@ -95,13 +119,6 @@ const Boats = memo(function Boats({ boats, fallbackSvg }) {
             path={path}
             begin={-duration * phase + "s"}
             repeatCount="indefinite"
-            {...(reduced
-              ? {
-                  keyPoints: phase + ";" + phase,
-                  keyTimes: "0;1",
-                  calcMode: "linear",
-                }
-              : {})}
           />
           <path
             d="M-5 0l-13 -3.2m13 4.2l-12 1.4"
@@ -125,11 +142,13 @@ const Boats = memo(function Boats({ boats, fallbackSvg }) {
   );
 });
 
-const WaterAndSkyLife = memo(function WaterAndSkyLife({ night }) {
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const WaterAndSkyLife = memo(function WaterAndSkyLife({ night, lite }) {
+  const reduced =
+    lite || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const visibleSparks = lite ? sparks.filter((_, idx) => idx % 3 === 0) : sparks;
   return (
     <g className="ambientWorld" aria-hidden="true">
-      {sparks.map(([sx, sy], idx) => (
+      {visibleSparks.map(([sx, sy], idx) => (
         <ellipse
           key={idx}
           cx={sx}
@@ -137,8 +156,8 @@ const WaterAndSkyLife = memo(function WaterAndSkyLife({ night }) {
           rx="5.5"
           ry="1.1"
           fill={night ? "#ffe89e99" : "#ffffffb8"}
-          className="riverSpark"
-          style={{ animationDelay: idx * -0.7 + "s" }}
+          className={reduced ? undefined : "riverSpark"}
+          style={reduced ? undefined : { animationDelay: idx * -0.7 + "s" }}
         />
       ))}
 
@@ -147,11 +166,15 @@ const WaterAndSkyLife = memo(function WaterAndSkyLife({ night }) {
           .filter((p) => p[2] === "lighthouse")
           .map(([x, y]) => (
             <g key={x} transform={`translate(${x} ${y - 16})`}>
-              <circle r="6" fill="#fff4a678" className="beaconGlow" />
+              <circle
+                r="6"
+                fill="#fff4a678"
+                className={reduced ? undefined : "beaconGlow"}
+              />
               <path
                 d="M0 0 L26 -9 L26 9 Z"
                 fill="#ffe98530"
-                className="beaconBeam"
+                className={reduced ? undefined : "beaconBeam"}
               />
             </g>
           ))}
@@ -213,50 +236,56 @@ const WaterAndSkyLife = memo(function WaterAndSkyLife({ night }) {
   );
 });
 
-const Markers = memo(function Markers({ s, wide, night }) {
-  return tiles.map((t) => {
-    const d = s.lots[t.i],
-      color = d
-        ? colors[d.id]
-        : t.price
-          ? "#fffcdf"
-          : t.type === "Biến cố"
-            ? "#fc8960"
-            : "#ffcc46";
-    return (
-      <g
-        key={t.i}
-        transform={"translate(" + t.x + " " + t.y + ")"}
-        data-tile={t.i}
-      >
-        {night && d && d.level > 0 && (
-          <circle r="10.5" cy="-3" fill="#ffd96636" />
-        )}
-        <circle r="6.8" cy="1.5" fill="#805431" />
-        <circle r="6.6" fill={color} stroke="#fffef6" strokeWidth=".85" />
-        {!wide && (
-          <text
-            y="2"
-            textAnchor="middle"
-            fontSize={d ? "4.6" : "5.6"}
-            fontWeight="850"
-            fill={d ? "white" : "#173f40"}
-          >
-            {d
-              ? "+" + d.level
-              : t.price
-                ? t.i
-                : t.type === "Cơ hội"
-                  ? "★"
-                  : t.type === "Biến cố"
-                    ? "!"
-                    : "₫"}
-          </text>
-        )}
-      </g>
-    );
-  });
-});
+const Markers = memo(
+  function Markers({ lots, wide, night }) {
+    return tiles.map((t) => {
+      const d = lots[t.i],
+        color = d
+          ? colors[d.id]
+          : t.price
+            ? "#fffcdf"
+            : t.type === "Biến cố"
+              ? "#fc8960"
+              : "#ffcc46";
+      return (
+        <g
+          key={t.i}
+          transform={"translate(" + t.x + " " + t.y + ")"}
+          data-tile={t.i}
+        >
+          {night && d && d.level > 0 && (
+            <circle r="10.5" cy="-3" fill="#ffd96636" />
+          )}
+          <circle r="6.8" cy="1.5" fill="#805431" />
+          <circle r="6.6" fill={color} stroke="#fffef6" strokeWidth=".85" />
+          {!wide && (
+            <text
+              y="2"
+              textAnchor="middle"
+              fontSize={d ? "4.6" : "5.6"}
+              fontWeight="850"
+              fill={d ? "white" : "#173f40"}
+            >
+              {d
+                ? "+" + d.level
+                : t.price
+                  ? t.i
+                  : t.type === "Cơ hội"
+                    ? "★"
+                    : t.type === "Biến cố"
+                      ? "!"
+                      : "₫"}
+            </text>
+          )}
+        </g>
+      );
+    });
+  },
+  (prev, next) =>
+    prev.markersKey === next.markersKey &&
+    prev.wide === next.wide &&
+    prev.night === next.night,
+);
 
 const AMBIENT_LINES = {
   sea: ["🌊 Gió biển mát ghê!", "🦀 Ghé biển hóng gió!", "⛵ Sóng vỗ rì rào~"],
@@ -310,6 +339,7 @@ function Board({
   online = [],
   topIconByPlayer = {},
   activeMood: activeMoodProp,
+  liteFx = false,
   onBusts,
   onInspectMember,
   onMapFx,
@@ -317,6 +347,7 @@ function Board({
   const p = tiles[step],
     target = tiles[selected] ?? p;
   const area = useRef(),
+    worldRef = useRef(),
     canvas = useRef(),
     points = useRef(new Map()),
     start = useRef();
@@ -324,6 +355,27 @@ function Board({
     [view, set] = useState({ x: target.x, y: target.y, z: home }),
     [assets, ready] = useState(null),
     [chars, setChars] = useState(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const sizeRef = useRef(size);
+  sizeRef.current = size;
+  const walkingRef = useRef(walking);
+  walkingRef.current = walking;
+
+  const applyWorldDom = (v, isDragging) => {
+    const el = worldRef.current;
+    if (!el) return;
+    const { w: cw, h: ch } = sizeRef.current;
+    const curTx = cw / 2 - v.x * v.z;
+    const curTy = ch / 2 - v.y * v.z;
+    el.style.transition = isDragging
+      ? "none"
+      : walkingRef.current
+        ? "transform var(--step-time) linear"
+        : "transform 180ms ease-out";
+    el.style.transform =
+      "translate3d(" + curTx + "px," + curTy + "px,0) scale(" + v.z + ")";
+  };
 
   // Peer step-by-step animated positions & live map choreography
   const [peerPos, setPeerPos] = useState(() => s.players.map((pl) => pl.pos));
@@ -345,21 +397,28 @@ function Board({
   const isNight = activeMood === "night";
   const isDusk = activeMood === "dusk";
 
-  const focus = (t, z = home) => set({ x: t.x, y: t.y, z });
+  const focus = (t, z = home) => {
+    const next = { x: t.x, y: t.y, z };
+    viewRef.current = next;
+    set(next);
+  };
   const looks = s.players.map((pl, idx) => pl.look ?? profiles?.[idx]?.look);
   const lookSig = looksSignature(looks);
   const onlineSet = useMemo(() => new Set(online), [online]);
 
   useLayoutEffect(() => {
-    const ro = new ResizeObserver(([e]) =>
-      resize({ w: e.contentRect.width, h: e.contentRect.height }),
-    );
+    const ro = new ResizeObserver(([e]) => {
+      const nextSize = { w: e.contentRect.width, h: e.contentRect.height };
+      resize((prev) =>
+        prev.w === nextSize.w && prev.h === nextSize.h ? prev : nextSize,
+      );
+    });
     ro.observe(area.current);
     return () => ro.disconnect();
   }, []);
 
   useLayoutEffect(() => {
-    focus(target, wide ? home : view.z);
+    focus(target, viewRef.current.z < 1 ? home : viewRef.current.z);
   }, [target]);
 
   useEffect(() => {
@@ -391,6 +450,9 @@ function Board({
 
   const lotsKey = s.lots
     .map((l) => (l ? l.id + "-" + houseTier(l.level) : ""))
+    .join(",");
+  const markersKey = s.lots
+    .map((l) => (l ? l.id + ":" + l.level : ""))
     .join(",");
   useEffect(() => {
     if (assets) paint(canvas.current, s.lots, assets.sprite, s.project);
@@ -672,9 +734,10 @@ function Board({
     });
   }, [topFid]);
 
-  // Subtle ambient family chatter every 8.5s so the map always feels warm & lived-in
+  // Subtle ambient family chatter every 8.5s (skipped in liteFx mobile eco mode to avoid idle SVG repaints)
   useEffect(() => {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (liteFx || matchMedia("(prefers-reduced-motion: reduce)").matches)
+      return;
     let cursor = 0;
     const timer = setInterval(() => {
       if (document.hidden || s.paused) return;
@@ -701,7 +764,7 @@ function Board({
       });
     }, 8500);
     return () => clearInterval(timer);
-  }, [id, s.paused]);
+  }, [id, s.paused, liteFx]);
 
   function contact() {
     const [a, b = a] = points.current.values(),
@@ -713,10 +776,16 @@ function Board({
     };
   }
   function down(e) {
-    setCrowd(null);
+    setCrowd((prev) => (prev === null ? prev : null));
     points.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     area.current.setPointerCapture(e.pointerId);
-    start.current = { ...contact(), view, moved: points.current.size > 1 };
+    const curView = viewRef.current;
+    start.current = {
+      ...contact(),
+      view: curView,
+      moved: points.current.size > 1,
+    };
+    applyWorldDom(curView, true);
   }
   function move(e) {
     if (!points.current.has(e.pointerId)) return;
@@ -727,14 +796,20 @@ function Board({
     if (!a.moved && Math.hypot(b.x - a.x, b.y - a.y) < 6) return;
     a.moved = true;
     const z = clamp(a.len ? (v.z * b.len) / a.len : v.z, overview, 4);
-    set({
+    const next = {
       x: clamp(v.x + a.x / v.z - b.x / z, 0, WIDTH),
       y: clamp(v.y + a.y / v.z - b.y / z, 0, HEIGHT),
       z,
-    });
+    };
+    const prevWide = viewRef.current.z < 1;
+    viewRef.current = next;
+    applyWorldDom(next, true);
+    if (z < 1 !== prevWide) {
+      set(next);
+    }
   }
 
-  const actorPositions = (() => {
+  const actorPositions = useMemo(() => {
     const byTile = new Map();
     for (const a of s.players) {
       const tIdx = a.id === id ? step : (peerPos[a.id] ?? a.pos);
@@ -752,14 +827,16 @@ function Board({
         return { a, tIdx, peers, x: tile.x, y: tile.y - (wide ? 0 : 6) };
       })
       .sort((u, v) => u.y - v.y);
-  })();
+  }, [s.players, id, step, peerPos, peerWalking, bubbles, wide]);
 
   function up(e) {
     if (!points.current.has(e.pointerId)) return;
-    if (!start.current.moved && e.type === "pointerup") {
+    const curView = viewRef.current;
+    const wasMoved = start.current.moved;
+    if (!wasMoved && e.type === "pointerup") {
       const b = contact(),
-        x = view.x + b.x / view.z,
-        y = view.y + b.y / view.z;
+        x = curView.x + b.x / curView.z,
+        y = curView.y + b.y / curView.z;
       const hitActor = [...actorPositions]
         .reverse()
         .find(({ x: ax, y: ay }) =>
@@ -782,17 +859,17 @@ function Board({
         );
       };
       const tile = tiles.reduce((a, t) => (dist(a) < dist(t) ? a : t));
-      const nearTile = dist(tile) * view.z <= Math.max(22, view.z * 7);
+      const nearTile = dist(tile) * curView.z <= Math.max(22, curView.z * 7);
       if (nearTile) {
         pick(tile.i === step ? null : tile.i);
-        focus(tile, wide ? home : view.z);
+        focus(tile, wide ? home : curView.z);
         if (hitActor && hitActor.tIdx === tile.i)
           onInspectMember?.(hitActor.a.id);
         else onInspectMember?.(null);
       } else if (hitActor) {
         const actorTile = tiles[hitActor.tIdx];
         pick(hitActor.tIdx === step ? null : hitActor.tIdx);
-        focus(actorTile, wide ? home : view.z);
+        focus(actorTile, wide ? home : curView.z);
         onInspectMember?.(hitActor.a.id);
       } else if (wide) {
         onInspectMember?.(null);
@@ -802,8 +879,14 @@ function Board({
       }
     }
     points.current.delete(e.pointerId);
-    if (points.current.size)
-      start.current = { ...contact(), view, moved: true };
+    if (points.current.size) {
+      start.current = { ...contact(), view: viewRef.current, moved: true };
+    } else if (wasMoved) {
+      set(viewRef.current);
+      applyWorldDom(viewRef.current, false);
+    } else {
+      applyWorldDom(viewRef.current, false);
+    }
   }
 
   const all = () => focus(center, overview);
@@ -829,6 +912,7 @@ function Board({
     >
       <div
         className="world"
+        ref={worldRef}
         style={{
           width: WIDTH,
           height: HEIGHT,
@@ -845,9 +929,11 @@ function Board({
         <canvas ref={canvas} />
         <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`}>
           <defs>
-            <clipPath id="boat-track">
-              <path clipRule="evenodd" d={boatClip} />
-            </clipPath>
+            {!liteFx && (
+              <clipPath id="boat-track">
+                <path clipRule="evenodd" d={boatClip} />
+              </clipPath>
+            )}
             {s.players.map((a) => (
               <clipPath key={a.id} id={"av-clip-" + a.id}>
                 <circle r={wide ? 11.5 : 3.6} />
@@ -856,10 +942,20 @@ function Board({
           </defs>
 
           {/* Animated river boats & water/sky ambiance */}
-          <g clipPath="url(#boat-track)">
-            <Boats boats={assets?.boats} fallbackSvg={!assets?.sprite} />
-          </g>
-          <WaterAndSkyLife night={isNight} />
+          {liteFx ? (
+            <g>
+              <Boats
+                boats={assets?.boats}
+                fallbackSvg={!assets?.sprite}
+                lite
+              />
+            </g>
+          ) : (
+            <g clipPath="url(#boat-track)">
+              <Boats boats={assets?.boats} fallbackSvg={!assets?.sprite} />
+            </g>
+          )}
+          <WaterAndSkyLife night={isNight} lite={liteFx} />
 
           {/* Cooperative project site badges */}
           {!wide &&
@@ -899,7 +995,12 @@ function Board({
               );
             })}
 
-          <Markers {...{ s, wide, night: isNight }} />
+          <Markers
+            lots={s.lots}
+            markersKey={markersKey}
+            wide={wide}
+            night={isNight}
+          />
 
           {/* Tile bursts (landing ripples, construction dust/hammer, level milestones) */}
           {bursts.map((b) => (
@@ -1339,14 +1440,18 @@ function Board({
         </button>
         <button
           aria-label="Phóng to"
-          onClick={() => focus(view, Math.min(4, view.z * 1.5))}
+          onClick={() =>
+            focus(viewRef.current, Math.min(4, viewRef.current.z * 1.5))
+          }
         >
           +
         </button>
         <button
           aria-label="Thu nhỏ"
           onClick={() =>
-            view.z / 1.5 < overview ? all() : focus(view, view.z / 1.5)
+            viewRef.current.z / 1.5 < overview
+              ? all()
+              : focus(viewRef.current, viewRef.current.z / 1.5)
           }
         >
           −

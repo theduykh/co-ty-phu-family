@@ -35,7 +35,7 @@ const PIPS = {
   ],
 };
 
-export function useRollingNumber(target, duration = 420) {
+export function useRollingNumber(target, duration = 420, lite = false) {
   const [val, setVal] = useState(target);
   const [flash, setFlash] = useState("");
   const prevRef = useRef(target);
@@ -48,7 +48,7 @@ export function useRollingNumber(target, duration = 420) {
     setFlash(dir);
     const clearFlash = setTimeout(() => setFlash(""), 650);
 
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (lite || matchMedia("(prefers-reduced-motion: reduce)").matches) {
       setVal(target);
       return () => clearTimeout(clearFlash);
     }
@@ -66,10 +66,35 @@ export function useRollingNumber(target, duration = 420) {
       cancelAnimationFrame(raf);
       clearTimeout(clearFlash);
     };
-  }, [target, duration]);
+  }, [target, duration, lite]);
 
   return { val, flash };
 }
+
+export const RollingStat = memo(function RollingStat({
+  target,
+  kindClass,
+  title,
+  ariaPrefix,
+  format,
+  lite = false,
+  children,
+}) {
+  const { val, flash } = useRollingNumber(target, 420, lite);
+  const formatted = format(val);
+  return (
+    <span
+      className={
+        "statItem " + kindClass + (flash ? " statFlash " + flash : "")
+      }
+      title={title}
+      aria-label={`${ariaPrefix} ${formatted} xu`}
+    >
+      {children}
+      <b>{formatted}</b>
+    </span>
+  );
+});
 
 export const DieFace = memo(function DieFace({ value = 1, rolling = false }) {
   const pts = PIPS[value] || PIPS[1];

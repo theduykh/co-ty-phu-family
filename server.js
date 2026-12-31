@@ -63,6 +63,7 @@ if (env.DATABASE_URL) {
 }
 let state = raw ? JSON.parse(raw) : null,
   queue = Promise.resolve();
+if (state && state.players?.length !== names.length) state = null;
 const die = () => randomInt(1, 7),
   streams = new Map(),
   sessions = new Map(),
@@ -345,6 +346,8 @@ http
       reply(400, { error: err.code ? "Lỗi lưu dữ liệu" : err.message });
     }
   })
-  .listen(Number(env.PORT || 5180), production ? "0.0.0.0" : "127.0.0.1", () =>
-    console.log("Đại Gia Đình · " + (env.PORT || 5180)),
+  .listen(
+    Number(env.PORT || 5180),
+    env.HOST || (production ? "0.0.0.0" : "127.0.0.1"),
+    () => console.log("Đại Gia Đình · " + (env.PORT || 5180)),
   );

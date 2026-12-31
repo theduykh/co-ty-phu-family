@@ -289,9 +289,55 @@ function buildChibi3D(target, addMesh, id, color, rawLook, pose = "idle") {
   }
 }
 
+let sharedRenderer = null;
+let rendererRefCount = 0;
+let releaseTimer = null;
+
+function acquireRenderer() {
+  if (releaseTimer) {
+    clearTimeout(releaseTimer);
+    releaseTimer = null;
+  }
+  if (!sharedRenderer) {
+    sharedRenderer = new T.WebGLRenderer({
+      alpha: true,
+      antialias: true,
+      powerPreference: "low-power",
+    });
+  }
+  rendererRefCount++;
+  return sharedRenderer;
+}
+
+function releaseRenderer() {
+  rendererRefCount = Math.max(0, rendererRefCount - 1);
+  if (rendererRefCount === 0 && sharedRenderer) {
+    releaseTimer = setTimeout(() => {
+      if (rendererRefCount === 0 && sharedRenderer) {
+        sharedRenderer.dispose();
+        sharedRenderer.forceContextLoss();
+        sharedRenderer = null;
+      }
+      releaseTimer = null;
+    }, 120);
+  }
+}
+
+export function canvasToUrl(canvas) {
+  return new Promise((resolve) => {
+    if (typeof canvas.toBlob !== "function") {
+      resolve(canvas.toDataURL());
+      return;
+    }
+    canvas.toBlob((blob) => {
+      resolve(blob ? URL.createObjectURL(blob) : canvas.toDataURL());
+    });
+  });
+}
+
 // One orthographic render of the complete world model library (2048x2048, 256 slots).
 export function models() {
-  const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
+  const renderer = acquireRenderer();
   const scene = new T.Scene(),
     camera = new T.OrthographicCamera(-256, 256, 256, -256, 1, 1200);
   camera.position.set(0, 320, 240);
@@ -650,8 +696,7 @@ export function models() {
   atlas.width = atlas.height = 2048;
   atlas.getContext("2d").drawImage(renderer.domElement, 0, 0);
   dispose();
-  renderer.dispose();
-  renderer.forceContextLoss();
+  releaseRenderer();
 
   const draw = (ctx, key, x, y, size) => {
     const sp = sprites[key];
@@ -670,8 +715,8 @@ export function models() {
 }
 
 // Fast offscreen render of all 13 members' 3D idle, hop, and eye-level bust portraits.
-export function renderCharacters(looks = DEFAULT_LOOKS) {
-  const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
+export async function renderCharacters(looks = DEFAULT_LOOKS) {
+  const renderer = acquireRenderer();
   const scene = new T.Scene(),
     camera = new T.OrthographicCamera(-256, 256, 32, -32, 1, 1200);
   camera.position.set(0, 320, 240);
@@ -700,23 +745,10 @@ export function renderCharacters(looks = DEFAULT_LOOKS) {
 
   renderer.setSize(2048, 256);
   renderer.render(scene, camera);
-
-  const idle = [],
-    hop = [],
-    bust = [];
-  const slice = document.createElement("canvas");
-  slice.width = slice.height = 128;
-  const sctx = slice.getContext("2d");
-  for (let i = 0; i < colors.length; i++) {
-    const sx = i * 128;
-    sctx.clearRect(0, 0, 128, 128);
-    sctx.drawImage(renderer.domElement, sx, 0, 128, 128, 0, 0, 128, 128);
-    idle.push(slice.toDataURL());
-
-    sctx.clearRect(0, 0, 128, 128);
-    sctx.drawImage(renderer.domElement, sx, 128, 128, 128, 0, 0, 128, 128);
-    hop.push(slice.toDataURL());
-  }
+  const bodySheet = document.createElement("canvas");
+  bodySheet.width = 2048;
+  bodySheet.height = 256;
+  bodySheet.getContext("2d").drawImage(renderer.domElement, 0, 0);
 
   // Pass 2: Warm front-3/4 eye-level portrait camera for Bust Avatars!
   const bustScene = new T.Scene();
@@ -740,14 +772,26 @@ export function renderCharacters(looks = DEFAULT_LOOKS) {
   }
   renderer.setSize(2048, 128);
   renderer.render(bustScene, bustCam);
-  for (let i = 0; i < colors.length; i++) {
-    sctx.clearRect(0, 0, 128, 128);
-    sctx.drawImage(renderer.domElement, i * 128, 0, 128, 128, 0, 0, 128, 128);
-    bust.push(slice.toDataURL());
-  }
+  const bustSheet = document.createElement("canvas");
+  bustSheet.width = 2048;
+  bustSheet.height = 128;
+  bustSheet.getContext("2d").drawImage(renderer.domElement, 0, 0);
 
   dispose();
-  renderer.dispose();
-  renderer.forceContextLoss();
+  releaseRenderer();
+
+  const sliceCell = (src, sx, sy) => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 128;
+    c.getContext("2d").drawImage(src, sx, sy, 128, 128, 0, 0, 128, 128);
+    return canvasToUrl(c);
+  };
+
+  const [idle, hop, bust] = await Promise.all([
+    Promise.all(colors.map((_, i) => sliceCell(bodySheet, i * 128, 0))),
+    Promise.all(colors.map((_, i) => sliceCell(bodySheet, i * 128, 128))),
+    Promise.all(colors.map((_, i) => sliceCell(bustSheet, i * 128, 0))),
+  ]);
+
   return { idle, hop, bust };
 }

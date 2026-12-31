@@ -15,17 +15,17 @@ import {
   PROJECT_SITES,
   rivers,
   nearRoad,
+  island,
 } from "./geography.js";
 const line = (points) =>
   new Path2D("M" + points.map((p) => p.join(",")).join("L") + "Z");
 const coast = line(coastPoints),
   route = line(stops);
 const channels = rivers.map(([d, w]) => [new Path2D(d), w]);
-const land = new Path2D(coast);
 const world = () => {
   const c = document.createElement("canvas");
-  c.width = WIDTH * RESOLUTION;
-  c.height = HEIGHT * RESOLUTION;
+  c.width = Math.round(WIDTH * RESOLUTION);
+  c.height = Math.round(HEIGHT * RESOLUTION);
   return c;
 };
 
@@ -60,22 +60,10 @@ export function landscape(sprite) {
     c.stroke(p);
   }
   function water(x, y, pad = 0) {
-    return (
-      !c.isPointInPath(land, x, y) ||
-      channels.some(([p, w]) => {
-        c.lineWidth = w + pad;
-        return c.isPointInStroke(p, x, y);
-      })
-    );
+    return island(x, y, pad * 0.5) < 0;
   }
   function nearRiver(x, y) {
-    return (
-      c.isPointInPath(land, x, y) &&
-      channels.some(([p, w]) => {
-        c.lineWidth = w + 15;
-        return c.isPointInStroke(p, x, y);
-      })
-    );
+    return island(x, y, 0) >= 0 && island(x, y, 7.5) < 0;
   }
   // Generate biome-aware vegetation & cultural props in unscaled coordinates.
   const props = [];
@@ -86,12 +74,15 @@ export function landscape(sprite) {
     ...ponds,
     ...racks,
   ];
-  const nearProject = (x, y) =>
-    projectZones.some(
-      ([px, py]) => Math.abs(x - px) < 22 && Math.abs(y - py) < 26,
-    );
+  const nearProject = (x, y) => {
+    for (let i = 0; i < projectZones.length; i++) {
+      const z = projectZones[i];
+      if (Math.abs(x - z[0]) < 22 && Math.abs(y - z[1]) < 26) return true;
+    }
+    return false;
+  };
 
-  for (let i = 0; i < 15000; i++) {
+  for (let i = 0; i < 8500; i++) {
     const x = rand() * WIDTH,
       y = rand() * HEIGHT;
     if (
@@ -195,22 +186,22 @@ export function landscape(sprite) {
     paddy: ["#dce75b", "#f1dc58", "#b9df56", "#8cca48", "#e8e365"],
     coast: ["#e8df82", "#c4df6b", "#f4e39a", "#9ed35c", "#dfda7b"],
   };
-  for (let i = 0; i < 24000; i++) {
+  const cosF = Math.cos(-0.36) * RESOLUTION,
+    sinF = Math.sin(-0.36) * RESOLUTION;
+  for (let i = 0; i < 9000; i++) {
     const x = rand() * WIDTH,
       y = rand() * HEIGHT,
-      r = rand() * 15 + 5;
-    if (nearProject(x, y) || nearRoad(x, y, 17)) continue;
+      r = rand() * 16 + 6;
+    if (island(x, y, 0) < 0 || nearProject(x, y) || nearRoad(x, y, 17)) continue;
     const pal = palettes[biomeAt(x, y)];
-    c.save();
-    c.translate(x, y);
-    c.rotate(-0.36);
+    c.setTransform(cosF, sinF, -sinF, cosF, x * RESOLUTION, y * RESOLUTION);
     c.fillStyle = pal[i % pal.length];
     c.fillRect(-r, -r * 0.4, r * 2, r);
-    c.fillStyle = "#ffffff33";
-    for (let j = 0; j < 4; j++)
-      c.fillRect(-r, j * r * 0.25 - r * 0.4, r * 2, 0.42);
-    c.restore();
+    c.fillStyle = "#ffffff30";
+    c.fillRect(-r, -r * 0.15, r * 2, 0.48);
+    c.fillRect(-r, r * 0.25, r * 2, 0.48);
   }
+  c.setTransform(RESOLUTION, 0, 0, RESOLUTION, 0, 0);
 
   // Coastal aquaculture shrimp/salt ponds in Bình Đại, Ba Tri & Thạnh Phú
   for (const [px, py, rot] of ponds) {
@@ -262,16 +253,12 @@ export function landscape(sprite) {
   c.restore();
 
   // Crisp water highlights stopping cleanly at the riverbanks
-  c.save();
-  c.setTransform(1, 0, 0, 1, 0, 0);
-  const waves = [];
-  for (let i = 0; i < 21000; i++) {
+  for (let i = 0; i < 8000; i++) {
     const x = rand() * WIDTH,
       y = rand() * HEIGHT;
-    if (water(x, y, -3)) waves.push([x, y, rand() * 3.2 + 0.6]);
+    if (water(x, y, -3))
+      oval(x, y, rand() * 3.2 + 0.6, 0.36, "#e5ffec96", 0.06);
   }
-  c.restore();
-  for (const [x, y, w] of waves) oval(x, y, w, 0.36, "#e5ffec96", 0.06);
 
   function drawProp(ctx, key, x, y, size) {
     ctx.save();
@@ -350,6 +337,28 @@ export function landscape(sprite) {
       oval(x + dx, y + dy, 0.95, 0.5, c.fillStyle, -0.32);
   });
   bridges.forEach((b) => bridge(c, b, b.i === 6));
+
+  // Bake soft border vignette once into bg so CSS mask-image is not needed on mobile GPU
+  c.save();
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.globalCompositeOperation = "destination-in";
+  const vMask = c.createLinearGradient(0, 0, 0, bg.height);
+  vMask.addColorStop(0, "rgba(0,0,0,0)");
+  vMask.addColorStop(0.04, "rgba(0,0,0,1)");
+  vMask.addColorStop(0.96, "rgba(0,0,0,1)");
+  vMask.addColorStop(1, "rgba(0,0,0,0)");
+  c.fillStyle = vMask;
+  c.fillRect(0, 0, bg.width, bg.height);
+
+  const hMask = c.createLinearGradient(0, 0, bg.width, 0);
+  hMask.addColorStop(0, "rgba(0,0,0,0)");
+  hMask.addColorStop(0.03, "rgba(0,0,0,1)");
+  hMask.addColorStop(0.96, "rgba(0,0,0,1)");
+  hMask.addColorStop(1, "rgba(0,0,0,0)");
+  c.fillStyle = hMask;
+  c.fillRect(0, 0, bg.width, bg.height);
+  c.restore();
+
   return (cached = { sprite, bg, plots, drawProp });
 }
 
@@ -399,10 +408,13 @@ function bridge(c, { x, y, angle: a, span: length }, tower) {
 }
 
 export function paint(canvas, lots, sprite, project) {
+  if (!canvas) return;
   const { bg, plots, drawProp } = landscape(sprite);
-  canvas.width = bg.width;
-  canvas.height = bg.height;
+  if (canvas.width !== bg.width) canvas.width = bg.width;
+  if (canvas.height !== bg.height) canvas.height = bg.height;
   const c = canvas.getContext("2d");
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.clearRect(0, 0, bg.width, bg.height);
   c.drawImage(bg, 0, 0);
   c.scale(RESOLUTION, RESOLUTION);
 

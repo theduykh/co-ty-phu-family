@@ -1,4 +1,11 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, {
+  useState,
+  useEffect,
+  useRef,
+  useMemo,
+  useCallback,
+  memo,
+} from "react";
 import { createRoot } from "react-dom/client";
 import {
   names as initial,
@@ -43,7 +50,7 @@ import {
   playCelebrate,
 } from "./sound.js";
 import {
-  useRollingNumber,
+  RollingStat,
   DieFace,
   DiceToast,
   CardPopup,
@@ -101,6 +108,87 @@ function vnAutoMood() {
   if (hr >= 17 && hr < 19) return "dusk";
   return "night";
 }
+function defaultLiteFx() {
+  try {
+    const saved = localStorage.getItem("family_lite_fx");
+    if (saved === "1") return true;
+    if (saved === "0") return false;
+  } catch {}
+  return (
+    typeof matchMedia === "function" &&
+    matchMedia("(pointer: coarse), (max-width: 768px)").matches
+  );
+}
+const SeasonTimer = memo(function SeasonTimer({
+  live,
+  paused,
+  end,
+  trial,
+  offset,
+  onExpire,
+}) {
+  const [tickNow, setTickNow] = useState(Date.now);
+  useEffect(() => {
+    if (!live || paused) return;
+    const t = setInterval(() => {
+      if (!document.hidden) setTickNow(Date.now());
+    }, 1000);
+    return () => clearInterval(t);
+  }, [live, paused]);
+  const left = Math.max(
+    0,
+    Math.ceil((end - (paused || tickNow + offset)) / 1000),
+  );
+  const expired = left === 0;
+  useEffect(() => {
+    if (expired) onExpire?.();
+  }, [expired, onExpire]);
+  return (
+    <small className="timer">
+      {!live
+        ? "Đang nối…"
+        : paused
+          ? "TẠM DỪNG"
+          : left
+            ? (trial ? "THỬ " : "CÒN ") +
+              [Math.floor(left / 3600), Math.floor(left / 60) % 60, left % 60]
+                .map((x) => ("0" + x).slice(-2))
+                .join(":")
+            : "CHỐT HẠNG"}
+    </small>
+  );
+});
+const FlashTimerPill = memo(function FlashTimerPill({ nextReset, offset }) {
+  const [tickNow, setTickNow] = useState(Date.now);
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (!document.hidden) setTickNow(Date.now());
+    }, 1000);
+    return () => clearInterval(t);
+  }, []);
+  const leftMs = Math.max(0, nextReset - (tickNow + offset));
+  return <span className="flashTimerPill">⏱ {formatCountdown(leftMs)}</span>;
+});
+const AutoWaitText = memo(function AutoWaitText({ due, offset }) {
+  const [tickNow, setTickNow] = useState(Date.now);
+  useEffect(() => {
+    if (!Number.isFinite(due)) return;
+    const t = setInterval(() => {
+      if (!document.hidden) setTickNow(Date.now());
+    }, 1000);
+    return () => clearInterval(t);
+  }, [due]);
+  const waitSec = Number.isFinite(due)
+    ? Math.max(0, Math.ceil((due - (tickNow + offset)) / 1000))
+    : null;
+  const waitText =
+    waitSec === null
+      ? "—"
+      : String(Math.floor(waitSec / 60)).padStart(2, "0") +
+        ":" +
+        String(waitSec % 60).padStart(2, "0");
+  return <b>{waitSec === 0 ? "Đang xử lý…" : waitText}</b>;
+});
 function HudStatIcon({ kind }) {
   if (kind === "cash")
     return (
@@ -582,7 +670,17 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
     [floats, setFloats] = useState([]),
     [celebrate, setCelebrate] = useState(null),
     [questPop, setQuestPop] = useState({}),
-    [moodPref, setMoodPref] = useState("auto");
+    [moodPref, setMoodPref] = useState("auto"),
+    [liteFx, setLiteFx] = useState(defaultLiteFx);
+  const toggleLiteFx = () => {
+    setLiteFx((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("family_lite_fx", next ? "1" : "0");
+      } catch {}
+      return next;
+    });
+  };
   const activeMood = moodPref === "auto" ? vnAutoMood() : moodPref;
   const cycleMood = () => {
     const order = ["auto", "day", "dusk", "night"];
@@ -611,8 +709,6 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
   const rewardTimerRef = useRef(null);
   const reactionTimerRef = useRef(null);
   const prevMyReactionsRef = useRef(null);
-  const cashAnim = useRollingNumber(shownCash);
-  const netAnim = useRollingNumber(shownNet);
 
   const addFloat = (text, tone = "up") => {
     const fid = Date.now() + "-" + Math.random();
@@ -958,6 +1054,13 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
       addFloat((m.icon || "🎒") + " Đã kích hoạt!", "up");
     }
   };
+  const handleMapFxRef = useRef(handleMapFx);
+  handleMapFxRef.current = handleMapFx;
+  const stableHandleMapFx = useCallback(
+    (item) => handleMapFxRef.current(item),
+    [],
+  );
+
   const face = (pid) => (
     <Avatar
       id={pid}
@@ -970,9 +1073,17 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
     if (p.autoCfg) setCfgDraft(p.autoCfg);
   }, [p.autoCfg?.strategy]);
   useEffect(() => {
-    const t = setInterval(() => time(Date.now()), 1000);
-    return () => clearInterval(t);
+    const syncClock = () => {
+      if (!document.hidden) time(Date.now());
+    };
+    const t = setInterval(syncClock, 30000);
+    document.addEventListener("visibilitychange", syncClock);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", syncClock);
+    };
   }, []);
+  const handleSeasonExpire = useCallback(() => time(Date.now()), []);
   useEffect(() => {
     if (checkedReturn || !p.away) return;
     setCheckedReturn(true);
@@ -1015,8 +1126,41 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
       setTimeout(() => lock(false), a.kind === "roll" ? DICE_MS : 170);
     }
   }
-  const ranked = [...s.players].sort((a, b) => total(s, b.id) - total(s, a.id));
-  const titles = computeTitles(s);
+  const runRef = useRef(null);
+  runRef.current = run;
+  const handleReactFeed = useCallback(
+    (fid, emoji) => runRef.current({ kind: "react_feed", fid, emoji }),
+    [],
+  );
+
+  const { totals, ranksByPlayer, ranked } = useMemo(() => {
+    const tots = s.players.map((_, idx) => total(s, idx));
+    const sorted = [...s.players].sort((a, b) => tots[b.id] - tots[a.id]);
+    const ranks = new Array(s.players.length);
+    for (let idx = 0; idx < sorted.length; idx++) {
+      const pl = sorted[idx];
+      ranks[pl.id] =
+        idx > 0 && tots[sorted[idx - 1].id] === tots[pl.id]
+          ? ranks[sorted[idx - 1].id]
+          : idx + 1;
+    }
+    return { totals: tots, ranksByPlayer: ranks, ranked: sorted };
+  }, [s]);
+
+  const titles = useMemo(() => computeTitles(s), [s]);
+  const topIconSig = titles
+    .map((tInfo) => `${tInfo.id}:${tInfo.winnerId ?? ""}`)
+    .join("|");
+  const topIconByPlayer = useMemo(() => {
+    const map = {};
+    for (const tInfo of titles) {
+      if (tInfo.winnerId !== null && !map[tInfo.winnerId]) {
+        map[tInfo.winnerId] = tInfo.icon;
+      }
+    }
+    return map;
+  }, [topIconSig]);
+
   const market = Array.isArray(s.market) ? s.market : [];
   const listing = market.find((m) => m.lotIdx === i);
   const project = s.project || {
@@ -1025,12 +1169,6 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
     contributions: {},
     completed: [],
   };
-  const topIconByPlayer = {};
-  for (const tInfo of titles) {
-    if (tInfo.winnerId !== null && !topIconByPlayer[tInfo.winnerId]) {
-      topIconByPlayer[tInfo.winnerId] = tInfo.icon;
-    }
-  }
   const serverNow = now + offset;
   const activeDaily =
     p.daily &&
@@ -1053,7 +1191,6 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
       ? p.flash
       : makeFlash(serverNow, id);
   const flashNextReset = (activeFlash.hour + 1) * H - 7 * H;
-  const flashLeftMs = Math.max(0, flashNextReset - serverNow);
   const flashDoneCount = activeFlash.quests.filter(
     (q) => q.progress >= q.target,
   ).length;
@@ -1126,7 +1263,13 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
     run({ kind: "auto_cfg", autoCfg: nextCfg });
   };
   return (
-    <main className={"game" + (tab === 0 ? " isMapTab" : " isListTab")}>
+    <main
+      className={
+        "game" +
+        (tab === 0 ? " isMapTab" : " isListTab") +
+        (liteFx ? " isLiteFx" : "")
+      }
+    >
       <div className="topHud">
         <header>
           <span className="headLeft">
@@ -1148,23 +1291,28 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
               </span>
             )}
           </span>
-          <small className="timer">
-            {!live
-              ? "Đang nối…"
-              : s.paused
-                ? "TẠM DỪNG"
-                : left
-                  ? (s.trial ? "THỬ " : "CÒN ") +
-                    [
-                      Math.floor(left / 3600),
-                      Math.floor(left / 60) % 60,
-                      left % 60,
-                    ]
-                      .map((x) => ("0" + x).slice(-2))
-                      .join(":")
-                  : "CHỐT HẠNG"}
-          </small>
+          <SeasonTimer
+            live={live}
+            paused={s.paused}
+            end={s.end}
+            trial={s.trial}
+            offset={offset}
+            onExpire={handleSeasonExpire}
+          />
           <span className="headActions">
+            <button
+              type="button"
+              className="iconHeadBtn"
+              onClick={toggleLiteFx}
+              title={
+                liteFx
+                  ? "Chế độ Mát máy đang bật (chạm để bật đầy đủ hiệu ứng)"
+                  : "Hiệu ứng đầy đủ (chạm để bật chế độ Mát máy)"
+              }
+              aria-label={liteFx ? "Chế độ Mát máy đang bật" : "Hiệu ứng đầy đủ"}
+            >
+              {liteFx ? "🌿" : "✨"}
+            </button>
             {tab === 0 && (
               <button
                 type="button"
@@ -1197,29 +1345,33 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
           </span>
         </header>
         <div className="stats" aria-label="Chỉ số người chơi">
-          <span
-            className={"statItem cash" + (cashAnim.flash ? " statFlash " + cashAnim.flash : "")}
+          <RollingStat
+            target={shownCash}
+            kindClass="cash"
             title="Tiền mặt"
-            aria-label={`Tiền mặt ${money(cashAnim.val)} xu`}
+            ariaPrefix="Tiền mặt"
+            format={money}
+            lite={liteFx}
           >
             <HudStatIcon kind="cash" />
-            <b>{money(cashAnim.val)}</b>
-          </span>
-          <span
-            className={"statItem net" + (netAnim.flash ? " statFlash " + netAnim.flash : "")}
+          </RollingStat>
+          <RollingStat
+            target={shownNet}
+            kindClass="net"
             title="Tài sản ròng"
-            aria-label={`Tài sản ròng ${money(netAnim.val)} xu`}
+            ariaPrefix="Tài sản ròng"
+            format={money}
+            lite={liteFx}
           >
             <HudStatIcon kind="net" />
-            <b>{money(netAnim.val)}</b>
-          </span>
+          </RollingStat>
           <span
             className="statItem rank"
             title="Thứ hạng"
-            aria-label={`Hạng ${ranked.filter((a) => total(s, a.id) > total(s, id)).length + 1}`}
+            aria-label={`Hạng ${ranksByPlayer[id]}`}
           >
             <HudStatIcon kind="rank" />
-            <b>#{ranked.filter((a) => total(s, a.id) > total(s, id)).length + 1}</b>
+            <b>#{ranksByPlayer[id]}</b>
           </span>
           <span
             className="statItem stamina"
@@ -1256,9 +1408,10 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
                 online,
                 topIconByPlayer,
                 activeMood,
+                liteFx,
                 onBusts: setBusts,
                 onInspectMember: setInspectedId,
-                onMapFx: handleMapFx,
+                onMapFx: stableHandleMapFx,
               }}
             />
             <DiceToast dice={p.dice} active={diceToast} />
@@ -1267,14 +1420,13 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
               players={s.players}
               myId={id}
               feedIcon={feedIcon}
-              onSelect={(pos) => pick(pos)}
-              onReact={(fid, emoji) => run({ kind: "react_feed", fid, emoji })}
+              onSelect={pick}
+              onReact={handleReactFeed}
             />
             {inspectedId !== null && s.players[inspectedId] && (() => {
               const m = s.players[inspectedId];
               const mOnline = online.includes(m.id) || m.id === id;
-              const mRank =
-                ranked.filter((x) => total(s, x.id) > total(s, m.id)).length + 1;
+              const mRank = ranksByPlayer[m.id];
               return (
                 <div className="memberPeek">
                   <span className="peekWho">
@@ -1284,7 +1436,7 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
                         {m.name} {topIconByPlayer[m.id] || ""}
                       </b>
                       <small>
-                        Hạng #{mRank} · {money(total(s, m.id))} xu ·{" "}
+                        Hạng #{mRank} · {money(totals[m.id])} xu ·{" "}
                         {mOnline ? "🟢 Online" : m.auto ? "🤖 Ủy thác" : "Nghỉ"}
                       </small>
                     </span>
@@ -1616,10 +1768,7 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
                   {ranked.map((a) => (
                     <div className="row rankRow" key={a.id}>
                       <span>
-                        #
-                        {ranked.filter((b) => total(s, b.id) > total(s, a.id))
-                          .length + 1}
-                        　{face(a.id)} {a.name}{" "}
+                        #{ranksByPlayer[a.id]}　{face(a.id)} {a.name}{" "}
                         {topIconByPlayer[a.id] && (
                           <span className="titleBadge" title="Danh hiệu dẫn đầu">
                             {topIconByPlayer[a.id]}
@@ -1627,7 +1776,7 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
                         )}
                       </span>
                       <span className="rankRight">
-                        <b>{money(total(s, a.id))}</b>
+                        <b>{money(totals[a.id])}</b>
                         {a.id !== id && (
                           <button
                             className="giftBtn"
@@ -1860,9 +2009,7 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
               </div>
               <div className="questSectionHead">
                 <h3>Nhiệm vụ Flash</h3>
-                <span className="flashTimerPill">
-                  ⏱ {formatCountdown(flashLeftMs)}
-                </span>
+                <FlashTimerPill nextReset={flashNextReset} offset={offset} />
               </div>
               <p>
                 Làm mới mỗi giờ (00:00 → 23:00). Chỉ tính khi tự thao tác (thu tiền
@@ -2128,15 +2275,6 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
             (() => {
               const autoMembers = s.players.filter((q) => q.auto);
               const due = nextAutoDue(s);
-              const waitSec = Number.isFinite(due)
-                ? Math.max(0, Math.ceil((due - serverNow) / 1000))
-                : null;
-              const waitText =
-                waitSec === null
-                  ? "—"
-                  : String(Math.floor(waitSec / 60)).padStart(2, "0") +
-                    ":" +
-                    String(waitSec % 60).padStart(2, "0");
               return (
                 <>
                   <h2>Ủy thác tự động</h2>
@@ -2153,7 +2291,7 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
                     </div>
                     <div className="autoStatusRow">
                       <span>Lượt ủy thác kế tiếp</span>
-                      <b>{waitSec === 0 ? "Đang xử lý…" : waitText}</b>
+                      <AutoWaitText due={due} offset={offset} />
                     </div>
                     <div className="autoStatusRow">
                       <span>Đang bật ủy thác</span>
