@@ -440,43 +440,284 @@ const RISK_CARDS = [
 ];
 const defaultItems = () => ({ shield: 1, energy: 1, discount: 0, lucky: 0 });
 const defaultBuffs = () => ({ shield: false, discount: false, lucky: 0 });
-const QUEST_TEMPLATES = [
+export const FLASH_TEMPLATES = [
   {
-    id: "roll",
+    id: "fl_roll",
+    group: "Di chuyển",
+    event: "roll",
+    title: "Khởi động nhanh",
+    desc: "Tự gieo xúc xắc 2 lần",
+    target: 2,
+    reward: 3000,
+  },
+  {
+    id: "fl_steps",
+    group: "Di chuyển",
+    event: "steps",
+    title: "Dạo quanh một vòng",
+    desc: "Di chuyển 14 bước (tự chơi)",
+    target: 14,
+    reward: 3000,
+  },
+  {
+    id: "fl_buy_or_build",
+    group: "Đầu tư",
+    event: "invest",
+    title: "Giao dịch nhanh",
+    desc: "Mua đất hoặc xây nhà 1 lần",
+    target: 1,
+    reward: 4000,
+  },
+  {
+    id: "fl_build",
+    group: "Đầu tư",
+    event: "build",
+    title: "Thợ xây chăm chỉ",
+    desc: "Nâng cấp 1 lô đất đang sở hữu",
+    target: 1,
+    reward: 4000,
+  },
+  {
+    id: "fl_earn_salary",
+    group: "Thu nhập",
+    event: "salary",
+    title: "Đón lương qua trạm",
+    desc: "Nhận lương qua trạm 1 lần",
+    target: 1,
+    reward: 3000,
+  },
+  {
+    id: "fl_rent_in",
+    group: "Thu nhập",
+    event: "rent_in",
+    title: "Chủ đất mát tay",
+    desc: "Thu tiền thuê 1 lần (khi tắt auto)",
+    target: 1,
+    reward: 5000,
+  },
+  {
+    id: "fl_chance",
+    group: "Sự kiện",
+    event: "chance",
+    title: "Thử vận may",
+    desc: "Rút thẻ ô Cơ hội 1 lần",
+    target: 1,
+    reward: 4000,
+  },
+  {
+    id: "fl_react",
+    group: "Gia đình",
+    event: "react",
+    title: "Tương tác ấm áp",
+    desc: "Thả cảm xúc 1 tin trên bảng tin",
+    target: 1,
+    reward: 3000,
+  },
+  {
+    id: "fl_use_item",
+    group: "Vật phẩm",
+    event: "use_item",
+    title: "Sử dụng bảo bối",
+    desc: "Dùng 1 vật phẩm trong túi đồ",
+    target: 1,
+    reward: 3000,
+  },
+  {
+    id: "fl_gift",
+    group: "Gia đình",
+    event: "gift",
+    title: "Tấm lòng người thân",
+    desc: "Tặng xu cho người thân (≥ 1.000 xu)",
+    target: 1,
+    reward: 4000,
+  },
+  {
+    id: "fl_project",
+    group: "Cộng đồng",
+    event: "project_once",
+    title: "Chung tay góp sức",
+    desc: "Đóng góp dự án chung (≥ 10.000 xu)",
+    target: 1,
+    reward: 5000,
+  },
+];
+export const FLASH_COMBOS = [
+  {
+    id: "fl_combo_all",
+    title: "Combo Flash 4/4",
+    target: 4,
+    reward: 10000,
+    items: { energy: 1 },
+  },
+];
+export const DAILY_TEMPLATES = [
+  {
+    id: "d_roll_easy",
+    tier: "easy",
+    event: "roll",
     title: "Gieo xúc xắc",
-    desc: "Gieo xúc xắc 5 lần trong ngày",
+    desc: "Tự gieo xúc xắc 5 lần",
     target: 5,
+    reward: 12000,
+  },
+  {
+    id: "d_steps_easy",
+    tier: "easy",
+    event: "steps",
+    title: "Dạo bước Xứ Dừa",
+    desc: "Di chuyển 35 bước (tự chơi)",
+    target: 35,
+    reward: 15000,
+    items: { energy: 1 },
+  },
+  {
+    id: "d_invest_easy",
+    tier: "easy",
+    event: "invest",
+    title: "Nhà đầu tư năng động",
+    desc: "Mua đất hoặc xây nhà 2 lần",
+    target: 2,
+    reward: 18000,
+  },
+  {
+    id: "d_earn_easy",
+    tier: "easy",
+    event: "earn",
+    title: "Thu hoạch đầu ngày",
+    desc: "Nhận lương hoặc thu tiền thuê 2 lần",
+    target: 2,
     reward: 15000,
   },
   {
-    id: "steps",
-    title: "Dạo bước Xứ Dừa",
-    desc: "Di chuyển tổng cộng 30 bước",
-    target: 30,
-    reward: 20000,
-    item: "energy",
+    id: "d_social_easy",
+    tier: "easy",
+    event: "react",
+    title: "Kết nối gia đình",
+    desc: "Thả cảm xúc trên bảng tin 3 lần",
+    target: 3,
+    reward: 10000,
   },
   {
-    id: "invest",
-    title: "Nhà đầu tư chăm chỉ",
-    desc: "Mua đất hoặc xây nhà 2 lần",
+    id: "d_roll_hard",
+    tier: "hard",
+    event: "roll",
+    title: "Chiến thần xúc xắc",
+    desc: "Tự gieo xúc xắc 15 lần",
+    target: 15,
+    reward: 28000,
+    items: { energy: 1 },
+  },
+  {
+    id: "d_steps_hard",
+    tier: "hard",
+    event: "steps",
+    title: "Phượt thủ Bến Tre",
+    desc: "Di chuyển 100 bước (tự chơi)",
+    target: 100,
+    reward: 30000,
+    items: { lucky: 1 },
+  },
+  {
+    id: "d_invest_hard",
+    tier: "hard",
+    event: "invest",
+    title: "Đại gia bất động sản",
+    desc: "Mua đất hoặc xây nhà 5 lần",
+    target: 5,
+    reward: 35000,
+    items: { discount: 1 },
+  },
+  {
+    id: "d_chance_hard",
+    tier: "hard",
+    event: "chance",
+    title: "Săn tìm cơ hội",
+    desc: "Ghé ô Cơ hội 2 lần (tự chơi)",
     target: 2,
     reward: 25000,
-    item: "discount",
+    items: { shield: 1 },
   },
   {
-    id: "earn",
-    title: "Thu hoạch đầu ngày",
-    desc: "Nhận lương qua trạm hoặc thu tiền thuê 1 lần",
-    target: 1,
-    reward: 18000,
+    id: "d_project_hard",
+    tier: "hard",
+    event: "project_sum",
+    title: "Trụ cột cộng đồng",
+    desc: "Đóng góp tổng 50.000 xu vào dự án chung",
+    target: 50000,
+    reward: 35000,
+    items: { discount: 1 },
   },
 ];
+export const DAILY_COMBOS = [
+  {
+    id: "d_combo_5",
+    title: "Combo Ngày 5/10",
+    target: 5,
+    reward: 40000,
+    items: { shield: 1 },
+  },
+  {
+    id: "d_combo_10",
+    title: "Full Combo 10/10",
+    target: 10,
+    reward: 150000,
+    items: { lucky: 1, discount: 1, energy: 1 },
+  },
+];
+function seededRand(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 export const dayKey = (now = Date.now()) =>
   Math.floor((now + 7 * H) / (24 * H));
+export const hourKey = (now = Date.now()) =>
+  Math.floor((now + 7 * H) / H);
+export const makeFlash = (now = Date.now(), playerId = 0) => {
+  const hour = hourKey(now);
+  const rand = seededRand((hour * 2654435761) ^ ((playerId + 1) * 1597334677));
+  const byGroup = new Map();
+  for (const tpl of FLASH_TEMPLATES) {
+    if (!byGroup.has(tpl.group)) byGroup.set(tpl.group, []);
+    byGroup.get(tpl.group).push(tpl);
+  }
+  const groups = [...byGroup.keys()];
+  for (let i = groups.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [groups[i], groups[j]] = [groups[j], groups[i]];
+  }
+  const chosen = groups.slice(0, 4).map((g) => {
+    const pool = byGroup.get(g);
+    const tpl = pool[Math.floor(rand() * pool.length)];
+    return { ...tpl, progress: 0, claimed: false };
+  });
+  return {
+    hour,
+    quests: chosen,
+    combos: FLASH_COMBOS.map((c) => ({
+      ...c,
+      items: { ...c.items },
+      claimed: false,
+    })),
+  };
+};
 export const makeDaily = (now = Date.now()) => ({
   day: dayKey(now),
-  quests: QUEST_TEMPLATES.map((q) => ({ ...q, progress: 0, claimed: false })),
+  quests: DAILY_TEMPLATES.map((q) => ({
+    ...q,
+    ...(q.items ? { items: { ...q.items } } : {}),
+    progress: 0,
+    claimed: false,
+  })),
+  combos: DAILY_COMBOS.map((c) => ({
+    ...c,
+    items: { ...c.items },
+    claimed: false,
+  })),
 });
 export const priceOf = (i, s) =>
   Math.round((tiles[i].price * (s?.rules ?? defaults).land) / 100);
@@ -644,9 +885,38 @@ export function hasAwayActivity(r) {
       r.penalty > 0)
   );
 }
+function hasValidDailySchema(d, now) {
+  return (
+    d &&
+    d.day === dayKey(now) &&
+    Array.isArray(d.quests) &&
+    d.quests.length === DAILY_TEMPLATES.length &&
+    d.quests.every((q) => q && typeof q.event === "string") &&
+    Array.isArray(d.combos) &&
+    d.combos.length === DAILY_COMBOS.length &&
+    d.combos.every((c, i) => c && c.id === DAILY_COMBOS[i].id)
+  );
+}
+function hasValidFlashSchema(f, now) {
+  return (
+    f &&
+    f.hour === hourKey(now) &&
+    Array.isArray(f.quests) &&
+    f.quests.length === 4 &&
+    f.quests.every((q) => q && typeof q.event === "string") &&
+    Array.isArray(f.combos) &&
+    f.combos.length === FLASH_COMBOS.length &&
+    f.combos.every((c, i) => c && c.id === FLASH_COMBOS[i].id)
+  );
+}
 function ensurePlayer(s, p, now) {
   if (!p.autoCfg) p.autoCfg = defaultAutoCfg();
-  if (!p.daily || p.daily.day !== dayKey(now)) p.daily = makeDaily(now);
+  if (!hasValidDailySchema(p.daily, now)) {
+    p.daily = makeDaily(now);
+  }
+  if (!hasValidFlashSchema(p.flash, now)) {
+    p.flash = makeFlash(now, p.id);
+  }
   if (!p.away) p.away = emptyAway(now, p.cash, assetValue(s, p.id), rankOf(s, p.id));
   if (!p.lastSeen) p.lastSeen = now;
   if (typeof p.stamina !== "number") p.stamina = MAX_STAMINA;
@@ -661,10 +931,34 @@ function addAway(s, p, now, patch) {
     p.away[k] = (p.away[k] || 0) + v;
   }
 }
-function addQuest(s, p, now, qid, amount = 1) {
+function matchQuestEvent(q, event) {
+  return (
+    q.event === event ||
+    (q.event === "earn" && (event === "salary" || event === "rent_in"))
+  );
+}
+function addQuest(s, p, now, event, amount = 1) {
   ensurePlayer(s, p, now);
-  const q = p.daily.quests.find((item) => item.id === qid);
-  if (q && !q.claimed) q.progress = Math.min(q.target, q.progress + amount);
+  for (const q of p.daily.quests) {
+    if (!q.claimed && matchQuestEvent(q, event)) {
+      q.progress = Math.min(q.target, q.progress + amount);
+    }
+  }
+  for (const q of p.flash.quests) {
+    if (!q.claimed && matchQuestEvent(q, event)) {
+      q.progress = Math.min(q.target, q.progress + amount);
+    }
+  }
+}
+function grantItems(p, itemsObj) {
+  if (!itemsObj || typeof itemsObj !== "object") return [];
+  const names = [];
+  for (const [k, qty] of Object.entries(itemsObj)) {
+    if (!ITEM_DEFS[k] || !qty) continue;
+    p.items[k] = (p.items[k] || 0) + qty;
+    names.push(`+${qty} ${ITEM_DEFS[k].icon} ${ITEM_DEFS[k].name}`);
+  }
+  return names;
 }
 export function create(start, rules = defaults, rand = null) {
   let starts = names.map(() => 0);
@@ -700,6 +994,7 @@ export function create(start, rules = defaults, rand = null) {
       paid: [0, 0, 0, 0],
       log: [],
       daily: makeDaily(start),
+      flash: makeFlash(start, id),
       away: emptyAway(start, rules.cash, 0, 1),
       lastReport: null,
       lastSeen: start,
@@ -744,7 +1039,10 @@ function invest(s, p, i, now = Date.now(), isAuto = false) {
   p.cash -= price;
   if (useDiscount) p.buffs.discount = false;
   s.lots[i] = { id: p.id, level: d ? d.level + 1 : 0 };
-  addQuest(s, p, now, "invest", 1);
+  if (!isAuto) {
+    addQuest(s, p, now, "invest", 1);
+    if (d) addQuest(s, p, now, "build", 1);
+  }
   if (isAuto)
     addAway(s, p, now, {
       [d ? "builds" : "buys"]: 1,
@@ -869,7 +1167,7 @@ function move(s, p, now, die, auto) {
       delta -= amount;
       rentOut += amount;
       owner.cash += amount;
-      addQuest(s, owner, now, "earn", 1);
+      if (!owner.auto) addQuest(s, owner, now, "rent_in", 1);
       addAway(s, owner, now, { rentIn: amount });
       msg += "Thuê của " + owner.name;
       note(owner, p.name + " thuê · " + t.place + " +" + amount);
@@ -883,6 +1181,7 @@ function move(s, p, now, die, auto) {
     bonusGain += gain;
     if (card.stamina) p.stamina = Math.min(MAX_STAMINA, p.stamina + card.stamina);
     if (card.item) p.items[card.item] = (p.items[card.item] || 0) + 1;
+    if (!auto) addQuest(s, p, now, "chance", 1);
     p.lastCard = {
       kind: "chance",
       title: card.title,
@@ -929,9 +1228,11 @@ function move(s, p, now, die, auto) {
   if (auto && salaryGain + bonusGain > 0) {
     p.stats.autoEarned += salaryGain + bonusGain;
   }
-  addQuest(s, p, now, "roll", 1);
-  addQuest(s, p, now, "steps", steps);
-  if (salaryGain > 0) addQuest(s, p, now, "earn", 1);
+  if (!auto) {
+    addQuest(s, p, now, "roll", 1);
+    addQuest(s, p, now, "steps", steps);
+    if (salaryGain > 0) addQuest(s, p, now, "salary", 1);
+  }
   if (auto)
     addAway(s, p, now, {
       rolls: 1,
@@ -1038,33 +1339,62 @@ export function act(s, id, a, now, die) {
     p.away = emptyAway(now, p.cash, assetValue(s, id), rankOf(s, id));
     p.lastSeen = now;
   } else if (a.kind === "claim_quest" && typeof a.qid === "string") {
-    const q = p.daily.quests.find((item) => item.id === a.qid);
+    const scope = a.scope === "flash" ? "flash" : "daily";
+    const bucket = scope === "flash" ? p.flash : p.daily;
+    const q = bucket.quests.find((item) => item.id === a.qid);
     if (!q) throw Error("Không tìm thấy nhiệm vụ");
     if (q.claimed) throw Error("Đã nhận thưởng nhiệm vụ này");
     if (q.progress < q.target) throw Error("Chưa hoàn thành nhiệm vụ");
     q.claimed = true;
     p.cash += q.reward;
-    if (q.item) p.items[q.item] = (p.items[q.item] || 0) + 1;
-    note(
-      p,
-      "Nhiệm vụ · " +
-        q.title +
-        " +" +
-        q.reward +
-        (q.item ? " +1 " + ITEM_DEFS[q.item].name : ""),
-    );
+    const itemNotes = grantItems(p, q.items || (q.item ? { [q.item]: 1 } : null));
+    const itemSummary = itemNotes.length ? " " + itemNotes.join(" ") : "";
+    const label = scope === "flash" ? "Nhiệm vụ Flash" : "Nhiệm vụ";
+    note(p, label + " · " + q.title + " +" + q.reward + itemSummary);
     pushFeed(
       s,
       p,
-      "nhận thưởng nhiệm vụ " +
+      "nhận thưởng " +
+        (scope === "flash" ? "Flash " : "nhiệm vụ ") +
         q.title +
         " (+" +
         q.reward.toLocaleString("vi-VN") +
-        " xu)",
+        " xu" +
+        itemSummary +
+        ")",
       now,
       false,
       "quest",
-      { qid: q.id, reward: q.reward, item: q.item || null },
+      { scope, qid: q.id, reward: q.reward, items: q.items || null },
+    );
+    p.lastSeen = now;
+  } else if (a.kind === "claim_combo" && typeof a.cid === "string") {
+    const scope = a.scope === "flash" ? "flash" : "daily";
+    const bucket = scope === "flash" ? p.flash : p.daily;
+    const combo = bucket.combos.find((item) => item.id === a.cid);
+    if (!combo) throw Error("Không tìm thấy mốc combo");
+    if (combo.claimed) throw Error("Đã nhận thưởng combo này");
+    const doneCount = bucket.quests.filter((q) => q.progress >= q.target).length;
+    if (doneCount < combo.target) throw Error("Chưa đủ số nhiệm vụ để nhận combo");
+    combo.claimed = true;
+    p.cash += combo.reward;
+    const itemNotes = grantItems(p, combo.items);
+    const itemSummary = itemNotes.length ? " " + itemNotes.join(" ") : "";
+    note(p, combo.title + " +" + combo.reward + itemSummary);
+    pushFeed(
+      s,
+      p,
+      "nhận " +
+        combo.title +
+        " (+" +
+        combo.reward.toLocaleString("vi-VN") +
+        " xu" +
+        itemSummary +
+        ")",
+      now,
+      false,
+      "quest",
+      { scope, cid: combo.id, reward: combo.reward, items: combo.items || null },
     );
     p.lastSeen = now;
   } else if (a.kind === "use_item" && typeof a.itemId === "string") {
@@ -1084,6 +1414,7 @@ export function act(s, id, a, now, die) {
       p.buffs.lucky = (p.buffs.lucky || 0) + 5;
     }
     p.items[a.itemId]--;
+    addQuest(s, p, now, "use_item", 1);
     note(p, "Dùng vật phẩm · " + def.icon + " " + def.name);
     pushFeed(
       s,
@@ -1120,7 +1451,10 @@ export function act(s, id, a, now, die) {
       : [];
     const idx = list.indexOf(id);
     if (idx >= 0) list.splice(idx, 1);
-    else list.push(id);
+    else {
+      list.push(id);
+      addQuest(s, p, now, "react", 1);
+    }
     if (list.length) item.reactions[a.emoji] = list;
     else delete item.reactions[a.emoji];
     p.lastSeen = now;
@@ -1139,6 +1473,7 @@ export function act(s, id, a, now, die) {
     p.cash -= amount;
     target.cash += amount;
     p.stats.gifted += amount;
+    if (amount >= 1000) addQuest(s, p, now, "gift", 1);
     note(
       p,
       "Tặng quà · " + target.name + " −" + amount + (msg ? " (" + msg + ")" : ""),
@@ -1266,6 +1601,8 @@ export function act(s, id, a, now, die) {
     p.stats.contributed += used;
     proj.current += used;
     proj.contributions[id] = (proj.contributions[id] || 0) + used;
+    if (used >= 10000) addQuest(s, p, now, "project_once", 1);
+    addQuest(s, p, now, "project_sum", used);
     note(p, "Dự án chung · Góp " + proj.name + " −" + used);
     if (proj.current >= proj.target) {
       const doneName = proj.name;

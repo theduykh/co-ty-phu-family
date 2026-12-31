@@ -15,7 +15,10 @@ import {
   summarizeReport,
   hasAwayActivity,
   dayKey,
+  hourKey,
   makeDaily,
+  makeFlash,
+  H,
   MAX_STAMINA,
   staminaRate,
   ITEM_DEFS,
@@ -50,6 +53,26 @@ import {
 import "./style.css";
 const money = (n) => n.toLocaleString("vi-VN");
 const signed = (n) => (n > 0 ? "+" : "") + money(n);
+const formatCountdown = (ms) => {
+  const sec = Math.max(0, Math.ceil(ms / 1000));
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+};
+const formatItemIcons = (itemsObj) => {
+  if (!itemsObj || typeof itemsObj !== "object") return "";
+  return Object.entries(itemsObj)
+    .filter(([k, qty]) => ITEM_DEFS[k] && qty > 0)
+    .map(([k, qty]) => (qty > 1 ? qty + " " : "") + ITEM_DEFS[k].icon)
+    .join(" ");
+};
+const formatItemText = (itemsObj) => {
+  if (!itemsObj || typeof itemsObj !== "object") return "";
+  return Object.entries(itemsObj)
+    .filter(([k, qty]) => ITEM_DEFS[k] && qty > 0)
+    .map(([k, qty]) => `+${qty} ${ITEM_DEFS[k].icon}`)
+    .join(" ");
+};
 const formatAway = (ms) => {
   const mins = Math.max(1, Math.floor(ms / 60000));
   const h = Math.floor(mins / 60);
@@ -549,6 +572,7 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
     [cardToast, setCardToast] = useState(null),
     [floats, setFloats] = useState([]),
     [celebrate, setCelebrate] = useState(null),
+    [questPop, setQuestPop] = useState({}),
     [moodPref, setMoodPref] = useState("auto");
   const activeMood = moodPref === "auto" ? vnAutoMood() : moodPref;
   const cycleMood = () => {
@@ -568,6 +592,7 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
   const prevCashRef = useRef(p.cash);
   const prevRollsRef = useRef(p.rolls);
   const lastCardAtRef = useRef(p.lastCard?.at ?? 0);
+  const completedQuestsRef = useRef(null);
   const cashAnim = useRollingNumber(p.cash);
   const netAnim = useRollingNumber(total(s, id));
 
@@ -648,7 +673,12 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
       else if (milestone) triggerCelebrate("🎉 Công trình mốc +" + m.level + "!");
     } else if (item.kind === "quest") {
       playCelebrate();
-      triggerCelebrate("✨ Hoàn thành nhiệm vụ!");
+      const itemText = formatItemText(m.items);
+      const prefix = m.cid ? "🎉 Combo " : "✨ Nhận ";
+      const rewardPart = m.reward ? `+${money(m.reward)} xu` : "thưởng nhiệm vụ!";
+      triggerCelebrate(
+        prefix + rewardPart + (itemText ? " " + itemText : ""),
+      );
     } else if (item.kind === "item") {
       playItem();
       addFloat((m.icon || "🎒") + " Đã kích hoạt!", "up");
@@ -726,12 +756,82 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
   }
   const serverNow = now + offset;
   const activeDaily =
-    p.daily && p.daily.day === dayKey(serverNow)
+    p.daily &&
+    p.daily.day === dayKey(serverNow) &&
+    Array.isArray(p.daily.quests) &&
+    p.daily.quests.length === 10 &&
+    p.daily.quests.every((q) => q && typeof q.event === "string") &&
+    Array.isArray(p.daily.combos) &&
+    p.daily.combos.length === 2
       ? p.daily
       : makeDaily(serverNow);
-  const claimableCount = activeDaily.quests.filter(
-    (q) => q.progress >= q.target && !q.claimed,
+  const activeFlash =
+    p.flash &&
+    p.flash.hour === hourKey(serverNow) &&
+    Array.isArray(p.flash.quests) &&
+    p.flash.quests.length === 4 &&
+    p.flash.quests.every((q) => q && typeof q.event === "string") &&
+    Array.isArray(p.flash.combos) &&
+    p.flash.combos.length === 1
+      ? p.flash
+      : makeFlash(serverNow, id);
+  const flashNextReset = (activeFlash.hour + 1) * H - 7 * H;
+  const flashLeftMs = Math.max(0, flashNextReset - serverNow);
+  const flashDoneCount = activeFlash.quests.filter(
+    (q) => q.progress >= q.target,
   ).length;
+  const dailyDoneCount = activeDaily.quests.filter(
+    (q) => q.progress >= q.target,
+  ).length;
+  const easyDaily = activeDaily.quests.filter((q) => q.tier !== "hard");
+  const hardDaily = activeDaily.quests.filter((q) => q.tier === "hard");
+  const claimableCount =
+    activeFlash.quests.filter((q) => q.progress >= q.target && !q.claimed).length +
+    activeFlash.combos.filter((c) => flashDoneCount >= c.target && !c.claimed).length +
+    activeDaily.quests.filter((q) => q.progress >= q.target && !q.claimed).length +
+    activeDaily.combos.filter((c) => dailyDoneCount >= c.target && !c.claimed).length;
+
+  useEffect(() => {
+    const doneKeys = new Set();
+    const newlyDone = [];
+    for (const q of activeFlash.quests) {
+      if (q.progress >= q.target) {
+        const k = `f:${activeFlash.hour}:${q.id}`;
+        doneKeys.add(k);
+        if (completedQuestsRef.current && !completedQuestsRef.current.has(k) && !q.claimed) {
+          newlyDone.push(q.title);
+        }
+      }
+    }
+    for (const q of activeDaily.quests) {
+      if (q.progress >= q.target) {
+        const k = `d:${activeDaily.day}:${q.id}`;
+        doneKeys.add(k);
+        if (completedQuestsRef.current && !completedQuestsRef.current.has(k) && !q.claimed) {
+          newlyDone.push(q.title);
+        }
+      }
+    }
+    if (newlyDone.length > 0) {
+      playCoin(true);
+      for (const title of newlyDone.slice(0, 2)) {
+        addFloat("🎉 Hoàn thành: " + title, "up");
+      }
+    }
+    completedQuestsRef.current = doneKeys;
+  }, [activeFlash, activeDaily]);
+
+  const claimWithFx = (scope, payload, key) => {
+    setQuestPop((prev) => ({ ...prev, [key]: true }));
+    setTimeout(() => {
+      setQuestPop((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    }, 650);
+    run({ ...payload, scope });
+  };
   const currentAutoCfg = p.autoCfg ?? defaultAutoCfg();
   const stamina = typeof p.stamina === "number" ? p.stamina : MAX_STAMINA;
   const effPct = Math.round(staminaRate(stamina) * 100);
@@ -1476,39 +1576,260 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
                   );
                 })}
               </div>
-              <h3>Nhiệm vụ hằng ngày</h3>
-              <p>Làm mới mỗi 00:00 giờ Việt Nam. Hoàn thành để nhận thêm xu.</p>
+              <div className="questSectionHead">
+                <h3>Nhiệm vụ Flash</h3>
+                <span className="flashTimerPill">
+                  ⏱ {formatCountdown(flashLeftMs)}
+                </span>
+              </div>
+              <p>
+                Làm mới mỗi giờ (00:00 → 23:00). Chỉ tính khi tự thao tác (thu tiền
+                thuê cần tắt auto).
+              </p>
               <div className="questList">
-                {activeDaily.quests.map((q) => {
+                {activeFlash.quests.map((q) => {
                   const done = q.progress >= q.target;
                   const pct = Math.min(100, Math.round((q.progress / q.target) * 100));
+                  const popKey = "flash:" + q.id;
+                  const iconStr = formatItemIcons(q.items);
                   return (
                     <div
-                      className={"questCard" + (q.claimed ? " claimed" : "")}
+                      className={
+                        "questCard" +
+                        (q.claimed ? " claimed" : done ? " ready" : "") +
+                        (questPop[popKey] ? " claimingPop" : "")
+                      }
+                      key={q.id}
+                    >
+                      <div className="questHead">
+                        <b className="questTitleWrap">
+                          <em className="questGroupTag">{q.group}</em>
+                          {q.title}
+                        </b>
+                        <span>
+                          +{money(q.reward)} xu
+                          {iconStr ? " " + iconStr : ""}
+                        </span>
+                      </div>
+                      <small>{q.desc}</small>
+                      <div className={"questBar" + (done && !q.claimed ? " shimmer" : "")}>
+                        <i style={{ width: pct + "%" }} />
+                      </div>
+                      <div className="questFoot">
+                        <span>
+                          {money(q.progress)}/{money(q.target)}
+                        </span>
+                        {q.claimed ? (
+                          <span className="questDone">Đã nhận</span>
+                        ) : done ? (
+                          <button
+                            className="buy pulseClaimBtn"
+                            disabled={disabled}
+                            onClick={() =>
+                              claimWithFx("flash", { kind: "claim_quest", qid: q.id }, popKey)
+                            }
+                          >
+                            Nhận thưởng
+                          </button>
+                        ) : (
+                          <span>Đang làm</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+                {activeFlash.combos.map((c) => {
+                  const ready = flashDoneCount >= c.target;
+                  const pct = Math.min(100, Math.round((flashDoneCount / c.target) * 100));
+                  const popKey = "flash:" + c.id;
+                  return (
+                    <div
+                      className={
+                        "questCard comboCard" +
+                        (c.claimed ? " claimed" : ready ? " ready" : "") +
+                        (questPop[popKey] ? " claimingPop" : "")
+                      }
+                      key={c.id}
+                    >
+                      <div className="questHead">
+                        <b>🔥 {c.title}</b>
+                        <span>
+                          +{money(c.reward)} xu {formatItemIcons(c.items)}
+                        </span>
+                      </div>
+                      <div className={"questBar" + (ready && !c.claimed ? " shimmer" : "")}>
+                        <i style={{ width: pct + "%" }} />
+                      </div>
+                      <div className="questFoot">
+                        <span>
+                          {flashDoneCount}/{c.target} nhiệm vụ
+                        </span>
+                        {c.claimed ? (
+                          <span className="questDone">Đã nhận</span>
+                        ) : ready ? (
+                          <button
+                            className="buy pulseClaimBtn"
+                            disabled={disabled}
+                            onClick={() =>
+                              claimWithFx("flash", { kind: "claim_combo", cid: c.id }, popKey)
+                            }
+                          >
+                            Nhận combo
+                          </button>
+                        ) : (
+                          <span>Cần {c.target - flashDoneCount} nữa</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="questSectionHead">
+                <h3>Nhiệm vụ hằng ngày</h3>
+                <span className="dailyCountPill">{dailyDoneCount}/10</span>
+              </div>
+              <p>Làm mới lúc 00:00 giờ Việt Nam (UTC+7).</p>
+              <div className="questList">
+                {activeDaily.combos.map((c) => {
+                  const ready = dailyDoneCount >= c.target;
+                  const pct = Math.min(100, Math.round((dailyDoneCount / c.target) * 100));
+                  const popKey = "daily:" + c.id;
+                  return (
+                    <div
+                      className={
+                        "questCard comboCard" +
+                        (c.claimed ? " claimed" : ready ? " ready" : "") +
+                        (questPop[popKey] ? " claimingPop" : "")
+                      }
+                      key={c.id}
+                    >
+                      <div className="questHead">
+                        <b>{c.target === 10 ? "👑 " : "🎁 "}{c.title}</b>
+                        <span>
+                          +{money(c.reward)} xu {formatItemIcons(c.items)}
+                        </span>
+                      </div>
+                      <div className={"questBar" + (ready && !c.claimed ? " shimmer" : "")}>
+                        <i style={{ width: pct + "%" }} />
+                      </div>
+                      <div className="questFoot">
+                        <span>
+                          {dailyDoneCount}/{c.target} nhiệm vụ
+                        </span>
+                        {c.claimed ? (
+                          <span className="questDone">Đã nhận</span>
+                        ) : ready ? (
+                          <button
+                            className="buy pulseClaimBtn"
+                            disabled={disabled}
+                            onClick={() =>
+                              claimWithFx("daily", { kind: "claim_combo", cid: c.id }, popKey)
+                            }
+                          >
+                            Nhận combo
+                          </button>
+                        ) : (
+                          <span>Cần {c.target - dailyDoneCount} nữa</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <h4 className="questSubHead">Dễ (5)</h4>
+              <div className="questList">
+                {easyDaily.map((q) => {
+                  const done = q.progress >= q.target;
+                  const pct = Math.min(100, Math.round((q.progress / q.target) * 100));
+                  const popKey = "daily:" + q.id;
+                  const iconStr = formatItemIcons(q.items);
+                  return (
+                    <div
+                      className={
+                        "questCard" +
+                        (q.claimed ? " claimed" : done ? " ready" : "") +
+                        (questPop[popKey] ? " claimingPop" : "")
+                      }
                       key={q.id}
                     >
                       <div className="questHead">
                         <b>{q.title}</b>
                         <span>
                           +{money(q.reward)} xu
-                          {q.item ? " " + ITEM_DEFS[q.item].icon : ""}
+                          {iconStr ? " " + iconStr : ""}
                         </span>
                       </div>
                       <small>{q.desc}</small>
-                      <div className="questBar">
+                      <div className={"questBar" + (done && !q.claimed ? " shimmer" : "")}>
                         <i style={{ width: pct + "%" }} />
                       </div>
                       <div className="questFoot">
                         <span>
-                          {q.progress}/{q.target}
+                          {money(q.progress)}/{money(q.target)}
                         </span>
                         {q.claimed ? (
                           <span className="questDone">Đã nhận</span>
                         ) : done ? (
                           <button
-                            className="buy"
+                            className="buy pulseClaimBtn"
                             disabled={disabled}
-                            onClick={() => run({ kind: "claim_quest", qid: q.id })}
+                            onClick={() =>
+                              claimWithFx("daily", { kind: "claim_quest", qid: q.id }, popKey)
+                            }
+                          >
+                            Nhận thưởng
+                          </button>
+                        ) : (
+                          <span>Đang làm</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <h4 className="questSubHead hard">Khó / Chậm hơn (5)</h4>
+              <div className="questList">
+                {hardDaily.map((q) => {
+                  const done = q.progress >= q.target;
+                  const pct = Math.min(100, Math.round((q.progress / q.target) * 100));
+                  const popKey = "daily:" + q.id;
+                  const iconStr = formatItemIcons(q.items);
+                  return (
+                    <div
+                      className={
+                        "questCard hardCard" +
+                        (q.claimed ? " claimed" : done ? " ready" : "") +
+                        (questPop[popKey] ? " claimingPop" : "")
+                      }
+                      key={q.id}
+                    >
+                      <div className="questHead">
+                        <b>{q.title}</b>
+                        <span>
+                          +{money(q.reward)} xu
+                          {iconStr ? " " + iconStr : ""}
+                        </span>
+                      </div>
+                      <small>{q.desc}</small>
+                      <div className={"questBar" + (done && !q.claimed ? " shimmer" : "")}>
+                        <i style={{ width: pct + "%" }} />
+                      </div>
+                      <div className="questFoot">
+                        <span>
+                          {money(q.progress)}/{money(q.target)}
+                        </span>
+                        {q.claimed ? (
+                          <span className="questDone">Đã nhận</span>
+                        ) : done ? (
+                          <button
+                            className="buy pulseClaimBtn"
+                            disabled={disabled}
+                            onClick={() =>
+                              claimWithFx("daily", { kind: "claim_quest", qid: q.id }, popKey)
+                            }
                           >
                             Nhận thưởng
                           </button>

@@ -20,6 +20,9 @@ import {
   DEFAULT_LOOKS,
   normalizeLook,
   houseTier,
+  makeFlash,
+  FLASH_TEMPLATES,
+  DAILY_TEMPLATES,
 } from "./game.js";
 const start = Date.now(),
   die = () => 1;
@@ -130,22 +133,66 @@ test("chiến lược ủy thác, báo cáo quay lại và nhiệm vụ hằng n
   act(s, 2, { kind: "report_ack" }, start + 2 * interval + 12 * stagger);
   assert.equal(s.players[2].lastReport.buys, 2);
   assert.equal(hasAwayActivity(s.players[2].away), false);
-  // Daily quests: claim earn quest once, reject duplicate claim
-  const earnQ = s.players[2].daily.quests.find((q) => q.id === "earn");
+  // Daily & Flash quests: auto does NOT count, rent_in requires owner auto OFF
+  const earnQ = s.players[2].daily.quests.find((q) => q.id === "d_earn_easy");
+  assert.equal(earnQ.progress, 0); // owner 2 had auto ON when player 4 paid rent!
+  act(s, 2, { kind: "auto", on: false }, start + 2 * interval + 12 * stagger);
+  // Manual rolls & rent_in while auto is OFF
+  s.players[5].pos = 0;
+  act(s, 5, { kind: "roll" }, start + 2 * interval + 12 * stagger, die); // lands on tile 2 owned by player 2
+  assert.equal(earnQ.progress, 1);
+  s.players[6].pos = 0;
+  act(s, 6, { kind: "roll" }, start + 2 * interval + 12 * stagger, die); // lands on tile 2 owned by player 2
   assert.equal(earnQ.progress, earnQ.target);
   const beforeCash = s.players[2].cash;
-  act(s, 2, { kind: "claim_quest", qid: "earn" }, start + 2 * interval + 12 * stagger);
+  act(s, 2, { kind: "claim_quest", scope: "daily", qid: "d_earn_easy" }, start + 2 * interval + 12 * stagger);
   assert.equal(s.players[2].cash, beforeCash + earnQ.reward);
   assert.throws(() =>
-    act(s, 2, { kind: "claim_quest", qid: "earn" }, start + 2 * interval + 12 * stagger),
+    act(s, 2, { kind: "claim_quest", scope: "daily", qid: "d_earn_easy" }, start + 2 * interval + 12 * stagger),
   );
+  // Verify Flash quests: 11 templates, 4 unique groups, deterministic per (hourKey, playerId)
+  assert.equal(FLASH_TEMPLATES.length, 11);
+  assert.equal(DAILY_TEMPLATES.length, 10);
+  const f1 = makeFlash(start, 2);
+  const f2 = makeFlash(start, 2);
+  assert.deepEqual(f1, f2);
+  assert.equal(f1.quests.length, 4);
+  assert.equal(new Set(f1.quests.map((q) => q.group)).size, 4);
+  // Daily combos: 5/10 and 10/10
+  for (const q of s.players[2].daily.quests.slice(0, 5)) q.progress = q.target;
+  const c5Before = s.players[2].cash;
+  const shieldBefore = s.players[2].items.shield;
+  act(s, 2, { kind: "claim_combo", scope: "daily", cid: "d_combo_5" }, start + 2 * interval + 12 * stagger);
+  assert.equal(s.players[2].cash, c5Before + 40000);
+  assert.equal(s.players[2].items.shield, shieldBefore + 1);
+  // Backward compatibility: old daily without combos/flash or legacy events[] schema re-initializes cleanly
+  s.players[7].daily = { day: s.players[7].daily.day, quests: [] };
+  delete s.players[7].flash;
+  act(s, 7, { kind: "auto", on: false }, start + 2 * interval + 12 * stagger);
+  assert.equal(s.players[7].daily.quests.length, 10);
+  assert.equal(s.players[7].daily.combos.length, 2);
+  assert.equal(s.players[7].flash.quests.length, 4);
+  // Legacy schema with events[] array and old combo id ("flash_4")
+  s.players[8].flash = {
+    hour: s.players[7].flash.hour,
+    quests: s.players[7].flash.quests.map((q) => ({ id: q.id, events: ["roll"], progress: 0, target: 1, claimed: false })),
+    combos: [{ id: "flash_4", target: 4, reward: 10000, claimed: false }],
+  };
+  act(s, 8, { kind: "roll" }, start + 2 * interval + 12 * stagger, die);
+  assert(s.players[8].flash.quests.every((q) => typeof q.event === "string"));
+  assert.equal(s.players[8].flash.combos[0].id, "fl_combo_all");
   // Next day resets daily quests
   const nextDay = start + 25 * H;
   act(s, 2, { kind: "auto", on: false }, nextDay);
   assert.equal(
-    s.players[2].daily.quests.find((q) => q.id === "earn").claimed,
+    s.players[2].daily.quests.find((q) => q.id === "d_earn_easy").claimed,
     false,
   );
+  // Next hour resets flash quests
+  const nextHour = start + 26 * H;
+  const prevHour = s.players[2].flash.hour;
+  act(s, 2, { kind: "auto", on: false }, nextHour);
+  assert.notEqual(s.players[2].flash.hour, prevHour);
 });
 test("thể lực, thẻ sự kiện và vật phẩm hoạt động đúng", () => {
   assert.equal(staminaRate(100), 1.2);
