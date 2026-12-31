@@ -49,6 +49,7 @@ import {
   CardPopup,
   RewardPopup,
   ActivityFeedStack,
+  ReactionNoticeToast,
   FloatingDeltas,
   ConfettiBurst,
 } from "./fx.jsx";
@@ -573,6 +574,7 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
     [diceToast, setDiceToast] = useState(false),
     [cardToast, setCardToast] = useState(null),
     [rewardToast, setRewardToast] = useState(null),
+    [reactionNotice, setReactionNotice] = useState(null),
     [pendingRoll, setPendingRoll] = useState(false),
     [shownCash, setShownCash] = useState(p.cash),
     [shownNet, setShownNet] = useState(() => total(s, id)),
@@ -607,6 +609,8 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
   latestRef.current = { s, p, id };
   const cardTimerRef = useRef(null);
   const rewardTimerRef = useRef(null);
+  const reactionTimerRef = useRef(null);
+  const prevMyReactionsRef = useRef(null);
   const cashAnim = useRollingNumber(shownCash);
   const netAnim = useRollingNumber(shownNet);
 
@@ -642,8 +646,47 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
     return () => {
       if (cardTimerRef.current) clearTimeout(cardTimerRef.current);
       if (rewardTimerRef.current) clearTimeout(rewardTimerRef.current);
+      if (reactionTimerRef.current) clearTimeout(reactionTimerRef.current);
     };
   }, []);
+
+  // Notify online player when someone else reacts to their activity
+  useEffect(() => {
+    const currentKeys = new Set();
+    const newlyReceived = [];
+    for (const item of s.feed || []) {
+      if (item.id !== id || !item.reactions) continue;
+      for (const [emoji, users] of Object.entries(item.reactions)) {
+        if (!Array.isArray(users)) continue;
+        for (const fromId of users) {
+          if (fromId === id) continue;
+          const key = `${item.fid}:${emoji}:${fromId}`;
+          currentKeys.add(key);
+          if (
+            prevMyReactionsRef.current &&
+            !prevMyReactionsRef.current.has(key)
+          ) {
+            newlyReceived.push({
+              key,
+              emoji,
+              fromName: s.players[fromId]?.name || "Người nhà",
+            });
+          }
+        }
+      }
+    }
+    prevMyReactionsRef.current = currentKeys;
+    if (newlyReceived.length > 0) {
+      const latest = newlyReceived[0];
+      if (reactionTimerRef.current) clearTimeout(reactionTimerRef.current);
+      playCoin(true);
+      setReactionNotice(latest);
+      reactionTimerRef.current = setTimeout(() => {
+        setReactionNotice((cur) => (cur?.key === latest.key ? null : cur));
+        reactionTimerRef.current = null;
+      }, 3600);
+    }
+  }, [s.feed, id]);
 
   const triggerCelebrate = (banner) => {
     const key = Date.now() + "-" + Math.random();
@@ -1194,6 +1237,10 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
       <ConfettiBurst burstKey={celebrate?.key} banner={celebrate?.banner} />
       <CardPopup card={cardToast} onClose={() => setCardToast(null)} />
       <RewardPopup notice={rewardToast} onClose={() => setRewardToast(null)} />
+      <ReactionNoticeToast
+        notice={reactionNotice}
+        onClose={() => setReactionNotice(null)}
+      />
       {tab === 0 ? (
         <>
           <div className="mapWrap">
@@ -1221,6 +1268,7 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
               myId={id}
               feedIcon={feedIcon}
               onSelect={(pos) => pick(pos)}
+              onReact={(fid, emoji) => run({ kind: "react_feed", fid, emoji })}
             />
             {inspectedId !== null && s.players[inspectedId] && (() => {
               const m = s.players[inspectedId];

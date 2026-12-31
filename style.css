@@ -2668,7 +2668,110 @@ nav button {
   }
 }
 
+.feedStackItem.isReactOpen {
+  max-height: 112px;
+  overflow: visible;
+  z-index: 4;
+}
+.feedReactPop {
+  margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: rgba(255, 253, 245, 0.98);
+  border: 1.5px solid #cbd5e1;
+  box-shadow: 0 6px 18px rgba(4, 30, 26, 0.28);
+  animation: feedReactIn 0.2s cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+.feedReactBtn {
+  min-height: 30px;
+  min-width: 34px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 16px;
+  line-height: 1;
+}
+.feedReactBtn small {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0;
+  color: #0f5247;
+}
+.feedReactBtn.on {
+  background: #d1fae5;
+  border-color: #16a34a;
+  box-shadow: 0 0 0 1px #16a34a inset;
+}
+.feedReactBtn.jump {
+  font-size: 14px;
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+@keyframes feedReactIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.88);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Incoming reaction toast when someone reacts to your activity */
+.reactionNoticeToast {
+  position: absolute;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 28px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #fffdf0, #fef3c7);
+  border: 2px solid #f59e0b;
+  color: #78350f;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(4, 30, 26, 0.3);
+  z-index: 28;
+  cursor: pointer;
+  animation: reactToastIn 0.28s cubic-bezier(0.22, 1.32, 0.36, 1);
+}
+.reactNoticeEmoji {
+  font-size: 20px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.reactNoticeText {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@keyframes reactToastIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -10px) scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .feedReactPop,
+  .reactionNoticeToast,
   .rewardBackdrop,
   .rewardModal.tier-3,
   .feedStackItem,

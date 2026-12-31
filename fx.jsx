@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, memo } from "react";
-import { ITEM_DEFS, tiles } from "./game.js";
+import { ITEM_DEFS, FEED_REACTIONS, tiles } from "./game.js";
 
 const PIPS = {
   1: [[50, 50]],
@@ -404,27 +404,102 @@ export const ActivityFeedStack = memo(function ActivityFeedStack({
   myId,
   feedIcon,
   onSelect,
+  onReact,
 }) {
   const [entries, setEntries] = useState([]);
+  const [openFid, setOpenFid] = useState(null);
   const seenRef = useRef(new Set());
+  const dismissedRef = useRef(new Set());
   const exitingTimersRef = useRef({});
+  const autoTimersRef = useRef({});
+  const openFidRef = useRef(null);
+  openFidRef.current = openFid;
+
+  const scheduleExit = (fid) => {
+    if (autoTimersRef.current[fid]) {
+      clearTimeout(autoTimersRef.current[fid]);
+      delete autoTimersRef.current[fid];
+    }
+    dismissedRef.current.add(fid);
+    if (openFidRef.current === fid) setOpenFid(null);
+    if (exitingTimersRef.current[fid]) return;
+    exitingTimersRef.current[fid] = setTimeout(() => {
+      delete exitingTimersRef.current[fid];
+      setEntries((cur) => cur.filter((x) => x.item.fid !== fid));
+    }, 380);
+  };
+
+  const pauseAutoFade = (fid) => {
+    if (autoTimersRef.current[fid]) {
+      clearTimeout(autoTimersRef.current[fid]);
+      delete autoTimersRef.current[fid];
+    }
+  };
+
+  const scheduleAutoFade = (fid, delayMs = 5000) => {
+    if (autoTimersRef.current[fid] || dismissedRef.current.has(fid)) return;
+    if (openFidRef.current === fid) return;
+    autoTimersRef.current[fid] = setTimeout(() => {
+      delete autoTimersRef.current[fid];
+      if (openFidRef.current === fid) return;
+      setEntries((cur) =>
+        cur.map((e) => (e.item.fid === fid ? { ...e, exiting: true } : e)),
+      );
+      scheduleExit(fid);
+    }, delayMs);
+  };
+
+  const toggleReactBar = (fid) => {
+    setOpenFid((cur) => {
+      if (cur === fid) {
+        scheduleAutoFade(fid, 3000);
+        return null;
+      }
+      if (cur !== null) scheduleAutoFade(cur, 3000);
+      pauseAutoFade(fid);
+      return fid;
+    });
+  };
+
+  const handlePickEmoji = (fid, emoji) => {
+    onReact?.(fid, emoji);
+    setOpenFid(null);
+    scheduleAutoFade(fid, 2500);
+  };
 
   useEffect(() => {
     const others = (feed || []).filter(
-      (item) => item && item.id !== myId && item.fid,
+      (item) =>
+        item &&
+        item.id !== myId &&
+        item.fid &&
+        !dismissedRef.current.has(item.fid),
     );
     // Keep newest 3 in chronological order: oldest at top, newest at bottom
     const latestThree = others.slice(0, 3).reverse();
     const latestIds = new Set(latestThree.map((it) => it.fid));
 
     setEntries((prev) => {
+      const prevMap = new Map(prev.map((e) => [e.item.fid, e]));
       const prevActiveIds = new Set(
         prev.filter((e) => !e.exiting).map((e) => e.item.fid),
       );
       const hasNew = latestThree.some((it) => !prevActiveIds.has(it.fid));
       const sameLength =
         prev.filter((e) => !e.exiting).length === latestThree.length;
-      if (!hasNew && sameLength) return prev;
+      if (!hasNew && sameLength) {
+        // Keep reaction counts fresh on currently visible entries
+        let changed = false;
+        const updated = prev.map((e) => {
+          const freshItem = latestThree.find((it) => it.fid === e.item.fid);
+          if (freshItem && freshItem !== e.item) {
+            changed = true;
+            return { ...e, item: freshItem };
+          }
+          return e;
+        });
+        return changed ? updated : prev;
+      }
 
       const next = [];
       // Keep items that just fell off briefly so they smoothly animate out upward
@@ -434,18 +509,16 @@ export const ActivityFeedStack = memo(function ActivityFeedStack({
         } else if (!latestIds.has(old.item.fid)) {
           const eid = old.item.fid;
           next.push({ ...old, exiting: true });
-          if (!exitingTimersRef.current[eid]) {
-            exitingTimersRef.current[eid] = setTimeout(() => {
-              delete exitingTimersRef.current[eid];
-              setEntries((cur) => cur.filter((x) => x.item.fid !== eid));
-            }, 380);
-          }
+          scheduleExit(eid);
         }
       }
       for (const it of latestThree) {
-        const isFresh = seenRef.current.size > 0 && !seenRef.current.has(it.fid);
+        const existing = prevMap.get(it.fid);
+        const isFresh =
+          !existing && seenRef.current.size > 0 && !seenRef.current.has(it.fid);
         next.push({ item: it, exiting: false, fresh: isFresh });
         seenRef.current.add(it.fid);
+        scheduleAutoFade(it.fid);
       }
       return next;
     });
@@ -455,6 +528,8 @@ export const ActivityFeedStack = memo(function ActivityFeedStack({
     return () => {
       Object.values(exitingTimersRef.current).forEach(clearTimeout);
       exitingTimersRef.current = {};
+      Object.values(autoTimersRef.current).forEach(clearTimeout);
+      autoTimersRef.current = {};
     };
   }, []);
 
@@ -471,6 +546,7 @@ export const ActivityFeedStack = memo(function ActivityFeedStack({
           ? 3
           : Math.max(0, activeEntries.length - 1 - activeIdx);
         const detail = formatFeedDetail(item, players, myId);
+        const isOpen = openFid === item.fid && !exiting;
         return (
           <div
             key={item.fid}
@@ -478,6 +554,7 @@ export const ActivityFeedStack = memo(function ActivityFeedStack({
               "feedStackItem" +
               (exiting ? " isExiting" : "") +
               (fresh ? " isEntering" : "") +
+              (isOpen ? " isReactOpen" : "") +
               " age-" +
               ageRank +
               " tier-" +
@@ -489,16 +566,75 @@ export const ActivityFeedStack = memo(function ActivityFeedStack({
             <button
               type="button"
               className="liveFeed"
-              onClick={() => onSelect(item.pos)}
-              title="Chạm để xem ô trên bản đồ"
+              onClick={() => toggleReactBar(item.fid)}
+              title="Chạm để thả biểu cảm"
             >
               {detail.icon ?? feedIcon(item)}
               {detail.body}
             </button>
+            {isOpen && (
+              <div className="feedReactPop" role="group" aria-label="Thả biểu cảm">
+                {FEED_REACTIONS.map((emoji) => {
+                  const users = item.reactions?.[emoji] || [];
+                  const mine = users.includes(myId);
+                  return (
+                    <button
+                      key={emoji}
+                      type="button"
+                      className={"feedReactBtn" + (mine ? " on" : "")}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handlePickEmoji(item.fid, emoji);
+                      }}
+                    >
+                      <span>{emoji}</span>
+                      {users.length > 0 && <small>{users.length}</small>}
+                    </button>
+                  );
+                })}
+                {Number.isInteger(item.pos) && (
+                  <button
+                    type="button"
+                    className="feedReactBtn jump"
+                    title="Xem ô trên bản đồ"
+                    aria-label="Xem ô trên bản đồ"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelect(item.pos);
+                      setOpenFid(null);
+                      scheduleAutoFade(item.fid, 2000);
+                    }}
+                  >
+                    📍
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         );
       })}
     </div>
+  );
+});
+
+export const ReactionNoticeToast = memo(function ReactionNoticeToast({
+  notice,
+  onClose,
+}) {
+  if (!notice) return null;
+  return (
+    <button
+      type="button"
+      className="reactionNoticeToast"
+      onClick={onClose}
+      aria-live="polite"
+      title="Chạm để đóng"
+    >
+      <span className="reactNoticeEmoji">{notice.emoji}</span>
+      <span className="reactNoticeText">
+        <b>{notice.fromName}</b> đã thả <b>{notice.emoji}</b> cho hoạt động của bạn!
+      </span>
+    </button>
   );
 });
 
