@@ -132,61 +132,153 @@ export const CardPopup = memo(function CardPopup({ card, onClose }) {
   const sign = card.cash > 0 ? "+" : "";
   const hasCash = typeof card.cash === "number" && card.cash !== 0;
   return (
-    <button
-      type="button"
-      className={"cardFlipToast " + (isChance ? "chance" : "risk")}
-      onClick={onClose}
-      aria-live="assertive"
-      title="Chạm để đóng"
-    >
-      <div className="cardBadge">
-        {isChance ? "🍀 THẺ CƠ HỘI" : "⛈️ THẺ BIẾN CỐ"}
-      </div>
-      <b className="cardTitle">{card.title}</b>
-      <small className="cardDesc">{card.desc}</small>
-      {hasCash && (
-        <div className={"cardBigAmount " + (card.cash > 0 ? "pos" : "neg")}>
-          {sign}
-          {card.cash.toLocaleString("vi-VN")} xu
+    <div className="tier2ClickAway" onClick={onClose}>
+      <button
+        type="button"
+        className={"cardFlipToast " + (isChance ? "chance" : "risk")}
+        onClick={(e) => {
+          e.stopPropagation();
+          onClose?.();
+        }}
+        aria-live="assertive"
+        title="Chạm để đóng"
+      >
+        <div className="cardBadge">
+          {isChance ? "🍀 THẺ CƠ HỘI" : "⛈️ THẺ BIẾN CỐ"}
         </div>
-      )}
-      {(card.stamina > 0 || (card.item && ITEM_DEFS[card.item])) && (
-        <div className="cardRewards">
-          {card.stamina > 0 && <span>⚡ +{card.stamina} thể lực</span>}
-          {card.item && ITEM_DEFS[card.item] && (
-            <span>
-              {ITEM_DEFS[card.item].icon} +1 {ITEM_DEFS[card.item].name}
-            </span>
-          )}
-        </div>
-      )}
-    </button>
+        <b className="cardTitle">{card.title}</b>
+        <small className="cardDesc">{card.desc}</small>
+        {hasCash && (
+          <div className={"cardBigAmount " + (card.cash > 0 ? "pos" : "neg")}>
+            {sign}
+            {card.cash.toLocaleString("vi-VN")} xu
+          </div>
+        )}
+        {(card.stamina > 0 || (card.item && ITEM_DEFS[card.item])) && (
+          <div className="cardRewards">
+            {card.stamina > 0 && <span>⚡ +{card.stamina} thể lực</span>}
+            {card.item && ITEM_DEFS[card.item] && (
+              <span>
+                {ITEM_DEFS[card.item].icon} +1 {ITEM_DEFS[card.item].name}
+              </span>
+            )}
+          </div>
+        )}
+      </button>
+    </div>
   );
 });
 
 export const RewardPopup = memo(function RewardPopup({ notice, onClose }) {
   if (!notice) return null;
   const tone = notice.tone || "pos";
+  const tier = notice.tier === 3 ? 3 : 2;
+  const reduced =
+    typeof matchMedia === "function" &&
+    matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  if (tier === 3) {
+    return (
+      <div
+        className={"rewardBackdrop tier-3 " + tone}
+        onClick={onClose}
+        role="dialog"
+        aria-modal="true"
+        aria-live="assertive"
+      >
+        {tone === "pos" && !reduced && (
+          <div className="modalConfetti" aria-hidden="true">
+            {Array.from({ length: 24 }, (_, i) => {
+              const left = ((i * 37) % 92) + 4;
+              const delay = (i % 6) * 0.07;
+              const col = CONFETTI_COLORS[i % CONFETTI_COLORS.length];
+              return (
+                <i
+                  key={i}
+                  className="confettiPiece"
+                  style={{
+                    left: left + "%",
+                    background: col,
+                    animationDelay: delay + "s",
+                  }}
+                />
+              );
+            })}
+          </div>
+        )}
+        <div
+          className={"rewardModal tier-3 " + tone}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="rewardBadge">{notice.badge}</div>
+          {notice.amountText && (
+            <div className="rewardBigAmount">{notice.amountText}</div>
+          )}
+          {notice.title && <b className="rewardTitle">{notice.title}</b>}
+          {notice.detail && (
+            <small className="rewardDetail">{notice.detail}</small>
+          )}
+          <button
+            type="button"
+            className="rewardCloseBtn"
+            onClick={onClose}
+          >
+            {tone === "neg" ? "Đã hiểu" : "Tuyệt vời!"}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <button
-      type="button"
-      className={"rewardToast " + tone}
-      onClick={onClose}
-      aria-live="assertive"
-      title="Chạm để đóng"
-    >
-      <div className="rewardBadge">{notice.badge}</div>
-      {notice.amountText && (
-        <div className="rewardBigAmount">{notice.amountText}</div>
-      )}
-      {notice.title && <b className="rewardTitle">{notice.title}</b>}
-      {notice.detail && <small className="rewardDetail">{notice.detail}</small>}
-    </button>
+    <div className="tier2ClickAway" onClick={onClose}>
+      <button
+        type="button"
+        className={"rewardToast tier-2 " + tone}
+        onClick={(e) => {
+          e.stopPropagation();
+          onClose?.();
+        }}
+        aria-live="assertive"
+        title="Chạm để đóng"
+      >
+        <div className="rewardBadge">{notice.badge}</div>
+        {notice.amountText && (
+          <div className="rewardBigAmount">{notice.amountText}</div>
+        )}
+        {notice.title && <b className="rewardTitle">{notice.title}</b>}
+        {notice.detail && <small className="rewardDetail">{notice.detail}</small>}
+      </button>
+    </div>
   );
 });
 
+function classifyFeedTier(item) {
+  const m = item.meta || {};
+  if (item.kind === "project" && m.done) return 3;
+  if (item.kind === "gift" && (m.amount || 0) >= 100000) return 3;
+  if (item.kind === "market" && m.sub === "buy" && (m.price || 0) >= 100000)
+    return 3;
+  if (item.kind === "quest" && (m.reward || 0) >= 100000) return 3;
+  if (
+    item.kind === "invest" &&
+    (m.level === 50 || m.level === 75 || m.level === 100)
+  )
+    return 3;
+
+  // Tier 2: all chance/risk cards, all rent/tax tiles, shield blocks, or >= 15k amounts
+  if (item.kind === "roll" && (m.card || m.rent > 0 || m.shielded)) return 2;
+  if (Math.abs(m.delta || 0) >= 15000) return 2;
+  if (item.kind === "gift" && (m.amount || 0) >= 15000) return 2;
+  if (item.kind === "quest" && (m.reward || 0) >= 15000) return 2;
+  if (item.kind === "invest" && (m.bought || m.level === 10 || m.level === 25))
+    return 2;
+  return 1;
+}
+
 function formatFeedDetail(item, players, myId) {
   const m = item.meta || {};
+  const tier = classifyFeedTier(item);
   const fmtMoney = (n) => Math.abs(n).toLocaleString("vi-VN");
   const place =
     Number.isInteger(m.to) && tiles[m.to]?.place
@@ -209,6 +301,7 @@ function formatFeedDetail(item, players, myId) {
       }
       if (m.salary > 0) extras.push("lương +" + fmtMoney(m.salary));
       return {
+        tier,
         tone: isChance ? "chance" : "risk",
         icon: isChance ? "🍀 " : "⛈️ ",
         body: (
@@ -237,6 +330,7 @@ function formatFeedDetail(item, players, myId) {
             : players[m.ownerId].name
           : "chủ đất";
       return {
+        tier,
         tone: "rent",
         icon: "💸 ",
         body: (
@@ -264,6 +358,7 @@ function formatFeedDetail(item, players, myId) {
             : players[m.ownerId].name
           : "chủ đất";
       return {
+        tier,
         tone: "shield",
         icon: "🛡️ ",
         body: (
@@ -277,6 +372,7 @@ function formatFeedDetail(item, players, myId) {
 
     if (m.salary > 0) {
       return {
+        tier,
         tone: "chance",
         icon: "💰 ",
         body: (
@@ -291,7 +387,8 @@ function formatFeedDetail(item, players, myId) {
   }
 
   return {
-    tone: "normal",
+    tier,
+    tone: tier === 3 ? "major" : "normal",
     icon: null,
     body: (
       <>
@@ -383,6 +480,8 @@ export const ActivityFeedStack = memo(function ActivityFeedStack({
               (fresh ? " isEntering" : "") +
               " age-" +
               ageRank +
+              " tier-" +
+              detail.tier +
               " tone-" +
               detail.tone
             }

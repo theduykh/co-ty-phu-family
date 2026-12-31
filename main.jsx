@@ -618,13 +618,15 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
     }, 1750);
   };
 
-  const showReward = (notice, ms = 3200) => {
+  const showReward = (notice, ms) => {
     if (rewardTimerRef.current) clearTimeout(rewardTimerRef.current);
-    setRewardToast({ ...notice, key: Date.now() + "-" + Math.random() });
+    const tier = notice.tier === 3 ? 3 : 2;
+    const ttl = ms ?? (tier === 3 ? 5000 : 3200);
+    setRewardToast({ ...notice, tier, key: Date.now() + "-" + Math.random() });
     rewardTimerRef.current = setTimeout(() => {
       setRewardToast(null);
       rewardTimerRef.current = null;
-    }, ms);
+    }, ttl);
   };
 
   const showCard = (card, ms = 3400) => {
@@ -665,10 +667,16 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
 
     const card = pendingCardRef.current;
     pendingCardRef.current = null;
-    const meta = pendingFeedMetaRef.current;
+    const latestRollEntry = (curS.feed || []).find(
+      (it) =>
+        it.id === curId &&
+        it.kind === "roll" &&
+        it.meta?.to === curP.pos,
+    );
+    const meta = pendingFeedMetaRef.current || latestRollEntry?.meta || null;
     pendingFeedMetaRef.current = null;
 
-    if (!wasPendingRoll && !card && diff === 0) return;
+    if (!wasPendingRoll && !card && diff === 0 && !(meta?.rent > 0)) return;
 
     const place = tiles[curP.pos]?.place || "";
     if (card) {
@@ -683,6 +691,7 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
     if (meta?.shielded) {
       playItem();
       showReward({
+        tier: 2,
         tone: "info",
         badge: "🛡️ MIỄN TIỀN THUÊ",
         amountText: "0 xu",
@@ -692,30 +701,57 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
       return;
     }
 
+    if (wasPendingRoll && meta?.rent > 0) {
+      const ownerName =
+        Number.isInteger(meta.ownerId) && curS.players[meta.ownerId]
+          ? curS.players[meta.ownerId].name
+          : "chủ đất";
+      playCoin(false);
+      addFloat(
+        diff !== 0 ? signed(diff) + " xu" : "−" + money(meta.rent) + " xu",
+        diff > 0 ? "up" : "down",
+      );
+      showReward({
+        tier: 2,
+        tone: "neg",
+        badge: "💸 TRẢ TIỀN THUÊ",
+        amountText: "−" + money(meta.rent) + " xu",
+        title: "Trả cho " + ownerName,
+        detail:
+          meta.salary > 0
+            ? `${place} · Đã nhận lương +${money(meta.salary)} xu`
+            : place,
+      });
+      return;
+    }
+
     if (diff !== 0) {
       playCoin(diff > 0);
       addFloat(signed(diff) + " xu", diff > 0 ? "up" : "down");
       if (wasPendingRoll) {
-        const ownerName =
-          meta && Number.isInteger(meta.ownerId)
-            ? curS.players[meta.ownerId]?.name
-            : "";
-        let badge = diff > 0 ? "🎉 NHẬN THƯỞNG" : "⚠️ BỊ PHẠT / CHI";
+        const absDiff = Math.abs(diff);
+        // Tier 1 (< 15k and not rent/card): float pill only!
+        if (absDiff < 15000) return;
+
+        const tier = absDiff >= 100000 ? 3 : 2;
+        if (tier === 3 && diff > 0) playCelebrate();
+        let badge =
+          tier === 3
+            ? diff > 0
+              ? "🏆 THƯỞNG LỚN"
+              : "🚨 PHẠT LỚN"
+            : diff > 0
+              ? "🎉 NHẬN THƯỞNG"
+              : "⚠️ BỊ PHẠT / CHI";
         let title = place;
         let detail = "";
-        if (meta?.rent > 0) {
-          badge = "💸 TRẢ TIỀN THUÊ";
-          title = ownerName ? "Trả cho " + ownerName : place;
-          detail =
-            meta.salary > 0
-              ? `${place} · Đã gồm lương +${money(meta.salary)} xu`
-              : place;
-        } else if (meta?.salary > 0 && diff > 0) {
+        if (meta?.salary > 0 && diff > 0) {
           badge = "💰 LƯƠNG QUA TRẠM";
           title = place;
           detail = "Hoàn thành lượt di chuyển";
         }
         showReward({
+          tier,
           tone: diff > 0 ? "pos" : "neg",
           badge,
           amountText: signed(diff) + " xu",
@@ -780,30 +816,51 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
     }
     if (item.kind === "project" && m.done) {
       playCelebrate();
-      triggerCelebrate("🎆 Hoàn thành " + m.projectName + "!");
+      showReward({
+        tier: 3,
+        tone: "pos",
+        badge: "🎆 HOÀN THÀNH DỰ ÁN CHUNG",
+        amountText: m.rewardCash ? "+" + money(m.rewardCash) + " xu" : "THÀNH CÔNG!",
+        title: m.projectName || "Dự án gia đình",
+        detail: "Cả nhà cùng nhận phần thưởng!",
+      });
       return;
     }
     if (item.kind === "gift" && (item.id === id || m.toId === id)) {
       playCelebrate();
-      triggerCelebrate(
-        item.id === id
-          ? "🎁 Đã gửi quà yêu thương!"
-          : "💝 Nhận quà từ " + item.name + "!",
-      );
       if (m.toId === id && m.amount > 0) {
-        showReward({
-          tone: "pos",
-          badge: "💝 NHẬN QUÀ GIA ĐÌNH",
-          amountText: "+" + money(m.amount) + " xu",
-          title: "Từ " + item.name,
-          detail: m.note || "",
-        });
+        if (m.amount >= 15000) {
+          showReward({
+            tier: m.amount >= 100000 ? 3 : 2,
+            tone: "pos",
+            badge: m.amount >= 100000 ? "🏆 QUÀ LỚN GIA ĐÌNH" : "💝 NHẬN QUÀ GIA ĐÌNH",
+            amountText: "+" + money(m.amount) + " xu",
+            title: "Từ " + item.name,
+            detail: m.note || "",
+          });
+        } else {
+          addFloat("💝 +" + money(m.amount) + " xu từ " + item.name, "up");
+        }
+      } else {
+        triggerCelebrate("🎁 Đã gửi quà yêu thương!");
       }
       return;
     }
     if (item.kind === "market" && m.sub === "buy" && (item.id === id || m.peerId === id)) {
       playCelebrate();
-      triggerCelebrate("🤝 Giao dịch đất thành công!");
+      const price = m.price || 0;
+      if (m.peerId === id && price >= 100000) {
+        showReward({
+          tier: 3,
+          tone: "pos",
+          badge: "🏆 BÁN ĐẤT THÀNH CÔNG",
+          amountText: "+" + money(price) + " xu",
+          title: tiles[m.lotIdx]?.place || "Lô đất gia đình",
+          detail: "Giao dịch với " + item.name,
+        });
+      } else {
+        triggerCelebrate("🤝 Giao dịch đất thành công!");
+      }
       return;
     }
     if (item.id !== id) return;
@@ -811,16 +868,48 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
       const milestone =
         m.level === 10 || m.level === 25 || m.level === 50 || m.level === 75 || m.level === 100;
       playBuild(milestone || m.bought);
-      if (m.bought) triggerCelebrate("🏡 Sở hữu lô đất mới!");
-      else if (milestone) triggerCelebrate("🎉 Công trình mốc +" + m.level + "!");
+      if (m.level === 50 || m.level === 75 || m.level === 100) {
+        showReward({
+          tier: 3,
+          tone: "pos",
+          badge: "🏗️ CỘT MỐC CÔNG TRÌNH",
+          amountText: "Cấp " + m.level,
+          title: tiles[m.lotIdx]?.place || "Lô đất của bạn",
+          detail: "Chúc mừng công trình nâng cấp vượt bậc!",
+        });
+      } else if (m.bought) {
+        triggerCelebrate("🏡 Sở hữu lô đất mới!");
+      } else if (m.level === 10 || m.level === 25) {
+        triggerCelebrate("🎉 Công trình mốc +" + m.level + "!");
+      }
     } else if (item.kind === "quest") {
       playCelebrate();
       const itemText = formatItemText(m.items);
-      const prefix = m.cid ? "🎉 Combo " : "✨ Nhận ";
-      const rewardPart = m.reward ? `+${money(m.reward)} xu` : "thưởng nhiệm vụ!";
-      triggerCelebrate(
-        prefix + rewardPart + (itemText ? " " + itemText : ""),
-      );
+      const reward = m.reward || 0;
+      if (reward >= 100000) {
+        showReward({
+          tier: 3,
+          tone: "pos",
+          badge: m.cid ? "🏆 FULL COMBO NHIỆM VỤ" : "🏆 THƯỞNG NHIỆM VỤ LỚN",
+          amountText: "+" + money(reward) + " xu",
+          title: itemText || "Chúc mừng hoàn thành!",
+          detail: "Đã cộng vào ví của bạn",
+        });
+      } else if (reward >= 15000) {
+        showReward({
+          tier: 2,
+          tone: "pos",
+          badge: m.cid ? "🎉 THƯỞNG COMBO" : "✨ THƯỞNG NHIỆM VỤ",
+          amountText: "+" + money(reward) + " xu",
+          title: itemText || "Hoàn thành nhiệm vụ!",
+          detail: "",
+        });
+      } else {
+        addFloat(
+          "✨ +" + money(reward) + " xu" + (itemText ? " " + itemText : ""),
+          "up",
+        );
+      }
     } else if (item.kind === "item") {
       playItem();
       addFloat((m.icon || "🎒") + " Đã kích hoạt!", "up");

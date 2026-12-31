@@ -2359,6 +2359,15 @@ nav button {
   box-shadow: 0 4px 14px rgba(4, 30, 26, 0.28);
 }
 
+/* Transparent click-away layer for Tier 2 popups */
+.tier2ClickAway {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  background: transparent;
+  cursor: pointer;
+}
+
 /* Big Clear Reward / Penalty Popup */
 .rewardToast,
 .game.isMapTab .cardFlipToast,
@@ -2505,7 +2514,163 @@ nav button {
   }
 }
 
+/* =========================================================
+   3-Tier Notification Hierarchy (Tier 1 Small / Tier 2 Mid / Tier 3 Major)
+   ========================================================= */
+
+/* Activity Feed Stack tier accents */
+.game.isMapTab .activityFeedStack .feedStackItem.tier-1 .liveFeed {
+  border-left-width: 2.5px;
+  border-left-color: #94a3b8;
+  background: rgba(255, 253, 245, 0.88);
+  color: #2f554e;
+}
+.game.isMapTab .activityFeedStack .feedStackItem.tier-3 .liveFeed {
+  border-left-width: 4.5px;
+  border-left-color: #f59e0b;
+  background: linear-gradient(135deg, rgba(255, 251, 235, 0.98), rgba(254, 243, 199, 0.96));
+  color: #78350f;
+  font-weight: 800;
+  box-shadow:
+    0 3px 10px rgba(217, 119, 6, 0.34),
+    0 0 0 1px rgba(245, 158, 11, 0.55);
+}
+
+/* Tier 3 Major Modal with dimmed backdrop */
+.rewardBackdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(4, 24, 20, 0.56);
+  backdrop-filter: blur(2.5px);
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  z-index: 40;
+  overflow: hidden;
+  animation: fadeBackdropIn 0.22s ease-out;
+}
+.modalConfetti {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.rewardModal.tier-3 {
+  position: relative;
+  width: min(360px, 100%);
+  padding: 24px 22px 20px;
+  border-radius: 26px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  z-index: 2;
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.48),
+    0 0 0 5px rgba(255, 255, 255, 0.3);
+}
+.rewardModal.tier-3.pos {
+  background: linear-gradient(165deg, #fffef4, #fef3c7 52%, #dcfce7);
+  border: 4px solid #eab308;
+  color: #064e3b;
+  animation: majorPopIn 0.4s cubic-bezier(0.18, 1.38, 0.32, 1);
+}
+.rewardModal.tier-3.neg {
+  background: linear-gradient(165deg, #fff8f5, #fee2e2 58%, #fecaca);
+  border: 4px solid #b91c1c;
+  color: #7f1d1d;
+  animation: majorShakeIn 0.5s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+.rewardModal.tier-3 .rewardBadge {
+  font-size: 13px;
+  font-weight: 950;
+  letter-spacing: 0.8px;
+  padding: 4px 14px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+.rewardModal.tier-3 .rewardBigAmount {
+  font-size: clamp(32px, 9.2vw, 42px);
+  font-weight: 950;
+  margin: 4px 0;
+}
+.rewardModal.tier-3.pos .rewardBigAmount {
+  color: #15803d;
+}
+.rewardModal.tier-3.neg .rewardBigAmount {
+  color: #991b1b;
+}
+.rewardModal.tier-3 .rewardTitle {
+  font-size: 18px;
+  font-weight: 900;
+}
+.rewardModal.tier-3 .rewardDetail {
+  font-size: 13.5px;
+  opacity: 0.9;
+}
+.rewardCloseBtn {
+  margin-top: 8px;
+  min-width: 148px;
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 900;
+  color: #ffffff;
+  border: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+}
+.rewardModal.tier-3.pos .rewardCloseBtn {
+  background: linear-gradient(135deg, #16a34a, #0d8a5f);
+}
+.rewardModal.tier-3.neg .rewardCloseBtn {
+  background: linear-gradient(135deg, #dc2626, #991b1b);
+}
+
+@keyframes fadeBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes majorPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.72) translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+@keyframes majorShakeIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  25% {
+    opacity: 1;
+    transform: scale(1.03) translateX(-8px);
+  }
+  45% {
+    transform: scale(1.01) translateX(8px);
+  }
+  65% {
+    transform: translateX(-5px);
+  }
+  85% {
+    transform: translateX(4px);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .rewardBackdrop,
+  .rewardModal.tier-3,
   .feedStackItem,
   .feedStackItem.isEntering,
   .feedStackItem.isExiting,
