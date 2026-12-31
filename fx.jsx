@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, memo } from "react";
-import { ITEM_DEFS } from "./game.js";
+import { ITEM_DEFS, tiles } from "./game.js";
 
 const PIPS = {
   1: [[50, 50]],
@@ -126,34 +126,279 @@ export const DiceToast = memo(function DiceToast({ dice, active }) {
   );
 });
 
-export const CardPopup = memo(function CardPopup({ card }) {
+export const CardPopup = memo(function CardPopup({ card, onClose }) {
   if (!card) return null;
   const isChance = card.kind === "chance";
   const sign = card.cash > 0 ? "+" : "";
+  const hasCash = typeof card.cash === "number" && card.cash !== 0;
   return (
-    <div
+    <button
+      type="button"
       className={"cardFlipToast " + (isChance ? "chance" : "risk")}
-      aria-hidden="true"
+      onClick={onClose}
+      aria-live="assertive"
+      title="Chạm để đóng"
     >
       <div className="cardBadge">
         {isChance ? "🍀 THẺ CƠ HỘI" : "⛈️ THẺ BIẾN CỐ"}
       </div>
-      <b>{card.title}</b>
-      <small>{card.desc}</small>
-      <div className="cardRewards">
-        {card.cash !== 0 && (
-          <span>
-            {sign}
-            {card.cash.toLocaleString("vi-VN")} xu
-          </span>
-        )}
-        {card.stamina > 0 && <span>⚡ +{card.stamina} thể lực</span>}
-        {card.item && ITEM_DEFS[card.item] && (
-          <span>
-            {ITEM_DEFS[card.item].icon} +1 {ITEM_DEFS[card.item].name}
-          </span>
-        )}
-      </div>
+      <b className="cardTitle">{card.title}</b>
+      <small className="cardDesc">{card.desc}</small>
+      {hasCash && (
+        <div className={"cardBigAmount " + (card.cash > 0 ? "pos" : "neg")}>
+          {sign}
+          {card.cash.toLocaleString("vi-VN")} xu
+        </div>
+      )}
+      {(card.stamina > 0 || (card.item && ITEM_DEFS[card.item])) && (
+        <div className="cardRewards">
+          {card.stamina > 0 && <span>⚡ +{card.stamina} thể lực</span>}
+          {card.item && ITEM_DEFS[card.item] && (
+            <span>
+              {ITEM_DEFS[card.item].icon} +1 {ITEM_DEFS[card.item].name}
+            </span>
+          )}
+        </div>
+      )}
+    </button>
+  );
+});
+
+export const RewardPopup = memo(function RewardPopup({ notice, onClose }) {
+  if (!notice) return null;
+  const tone = notice.tone || "pos";
+  return (
+    <button
+      type="button"
+      className={"rewardToast " + tone}
+      onClick={onClose}
+      aria-live="assertive"
+      title="Chạm để đóng"
+    >
+      <div className="rewardBadge">{notice.badge}</div>
+      {notice.amountText && (
+        <div className="rewardBigAmount">{notice.amountText}</div>
+      )}
+      {notice.title && <b className="rewardTitle">{notice.title}</b>}
+      {notice.detail && <small className="rewardDetail">{notice.detail}</small>}
+    </button>
+  );
+});
+
+function formatFeedDetail(item, players, myId) {
+  const m = item.meta || {};
+  const fmtMoney = (n) => Math.abs(n).toLocaleString("vi-VN");
+  const place =
+    Number.isInteger(m.to) && tiles[m.to]?.place
+      ? tiles[m.to].place
+      : Number.isInteger(item.pos) && tiles[item.pos]?.place
+        ? tiles[item.pos].place
+        : "";
+
+  if (item.kind === "roll") {
+    if (m.card) {
+      const c = m.card;
+      const isChance = c.kind === "chance";
+      const extras = [];
+      if (c.cash) {
+        extras.push((c.cash > 0 ? "+" : "−") + fmtMoney(c.cash) + " xu");
+      }
+      if (c.stamina > 0) extras.push("+" + c.stamina + " thể lực");
+      if (c.item && ITEM_DEFS[c.item]) {
+        extras.push("+1 " + ITEM_DEFS[c.item].icon + " " + ITEM_DEFS[c.item].name);
+      }
+      if (m.salary > 0) extras.push("lương +" + fmtMoney(m.salary));
+      return {
+        tone: isChance ? "chance" : "risk",
+        icon: isChance ? "🍀 " : "⛈️ ",
+        body: (
+          <>
+            <b>{item.name}</b>{" "}
+            <span className="fTag">{isChance ? "Cơ hội" : "Biến cố"}:</span>{" "}
+            {c.title}
+            {extras.length > 0 && (
+              <>
+                {" · "}
+                <strong className={isChance ? "fPos" : "fNeg"}>
+                  {extras.join(" · ")}
+                </strong>
+              </>
+            )}
+          </>
+        ),
+      };
+    }
+
+    if (m.rent > 0) {
+      const ownerName =
+        Number.isInteger(m.ownerId) && players?.[m.ownerId]
+          ? m.ownerId === myId
+            ? "bạn"
+            : players[m.ownerId].name
+          : "chủ đất";
+      return {
+        tone: "rent",
+        icon: "💸 ",
+        body: (
+          <>
+            <b>{item.name}</b> trả{" "}
+            <strong className="fNeg">−{fmtMoney(m.rent)} xu</strong> tiền thuê
+            cho <b>{ownerName}</b>
+            {place ? ` tại ${place}` : ""}
+            {m.salary > 0 && (
+              <>
+                {" "}
+                · <strong className="fPos">lương +{fmtMoney(m.salary)}</strong>
+              </>
+            )}
+          </>
+        ),
+      };
+    }
+
+    if (m.shielded) {
+      const ownerName =
+        Number.isInteger(m.ownerId) && players?.[m.ownerId]
+          ? m.ownerId === myId
+            ? "bạn"
+            : players[m.ownerId].name
+          : "chủ đất";
+      return {
+        tone: "shield",
+        icon: "🛡️ ",
+        body: (
+          <>
+            <b>{item.name}</b> dùng khiên miễn thuê của <b>{ownerName}</b>
+            {place ? ` tại ${place}` : ""}
+          </>
+        ),
+      };
+    }
+
+    if (m.salary > 0) {
+      return {
+        tone: "chance",
+        icon: "💰 ",
+        body: (
+          <>
+            <b>{item.name}</b> qua trạm{" "}
+            <strong className="fPos">+{fmtMoney(m.salary)} xu</strong>
+            {place ? ` · ${place}` : ""}
+          </>
+        ),
+      };
+    }
+  }
+
+  return {
+    tone: "normal",
+    icon: null,
+    body: (
+      <>
+        <b>{item.name}</b> {item.text}
+      </>
+    ),
+  };
+}
+
+export const ActivityFeedStack = memo(function ActivityFeedStack({
+  feed,
+  players,
+  myId,
+  feedIcon,
+  onSelect,
+}) {
+  const [entries, setEntries] = useState([]);
+  const seenRef = useRef(new Set());
+  const exitingTimersRef = useRef({});
+
+  useEffect(() => {
+    const others = (feed || []).filter(
+      (item) => item && item.id !== myId && item.fid,
+    );
+    // Keep newest 3 in chronological order: oldest at top, newest at bottom
+    const latestThree = others.slice(0, 3).reverse();
+    const latestIds = new Set(latestThree.map((it) => it.fid));
+
+    setEntries((prev) => {
+      const prevActiveIds = new Set(
+        prev.filter((e) => !e.exiting).map((e) => e.item.fid),
+      );
+      const hasNew = latestThree.some((it) => !prevActiveIds.has(it.fid));
+      const sameLength =
+        prev.filter((e) => !e.exiting).length === latestThree.length;
+      if (!hasNew && sameLength) return prev;
+
+      const next = [];
+      // Keep items that just fell off briefly so they smoothly animate out upward
+      for (const old of prev) {
+        if (old.exiting) {
+          next.push(old);
+        } else if (!latestIds.has(old.item.fid)) {
+          const eid = old.item.fid;
+          next.push({ ...old, exiting: true });
+          if (!exitingTimersRef.current[eid]) {
+            exitingTimersRef.current[eid] = setTimeout(() => {
+              delete exitingTimersRef.current[eid];
+              setEntries((cur) => cur.filter((x) => x.item.fid !== eid));
+            }, 380);
+          }
+        }
+      }
+      for (const it of latestThree) {
+        const isFresh = seenRef.current.size > 0 && !seenRef.current.has(it.fid);
+        next.push({ item: it, exiting: false, fresh: isFresh });
+        seenRef.current.add(it.fid);
+      }
+      return next;
+    });
+  }, [feed, myId]);
+
+  useEffect(() => {
+    return () => {
+      Object.values(exitingTimersRef.current).forEach(clearTimeout);
+      exitingTimersRef.current = {};
+    };
+  }, []);
+
+  if (!entries.length) return null;
+  const activeEntries = entries.filter((e) => !e.exiting);
+
+  return (
+    <div className="activityFeedStack" aria-live="polite">
+      {entries.map(({ item, exiting, fresh }) => {
+        const activeIdx = activeEntries.findIndex(
+          (e) => e.item.fid === item.fid,
+        );
+        const ageRank = exiting
+          ? 3
+          : Math.max(0, activeEntries.length - 1 - activeIdx);
+        const detail = formatFeedDetail(item, players, myId);
+        return (
+          <div
+            key={item.fid}
+            className={
+              "feedStackItem" +
+              (exiting ? " isExiting" : "") +
+              (fresh ? " isEntering" : "") +
+              " age-" +
+              ageRank +
+              " tone-" +
+              detail.tone
+            }
+          >
+            <button
+              type="button"
+              className="liveFeed"
+              onClick={() => onSelect(item.pos)}
+              title="Chạm để xem ô trên bản đồ"
+            >
+              {detail.icon ?? feedIcon(item)}
+              {detail.body}
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 });

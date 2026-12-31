@@ -47,6 +47,8 @@ import {
   DieFace,
   DiceToast,
   CardPopup,
+  RewardPopup,
+  ActivityFeedStack,
   FloatingDeltas,
   ConfettiBurst,
 } from "./fx.jsx";
@@ -570,6 +572,11 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
     [rollingNow, setRollingNow] = useState(false),
     [diceToast, setDiceToast] = useState(false),
     [cardToast, setCardToast] = useState(null),
+    [rewardToast, setRewardToast] = useState(null),
+    [pendingRoll, setPendingRoll] = useState(false),
+    [shownCash, setShownCash] = useState(p.cash),
+    [shownNet, setShownNet] = useState(() => total(s, id)),
+    [shownLog, setShownLog] = useState(p.log[0] || ""),
     [floats, setFloats] = useState([]),
     [celebrate, setCelebrate] = useState(null),
     [questPop, setQuestPop] = useState({}),
@@ -593,29 +600,149 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
   const prevRollsRef = useRef(p.rolls);
   const lastCardAtRef = useRef(p.lastCard?.at ?? 0);
   const completedQuestsRef = useRef(null);
-  const cashAnim = useRollingNumber(p.cash);
-  const netAnim = useRollingNumber(total(s, id));
+  const pendingRollRef = useRef(false);
+  const pendingCardRef = useRef(null);
+  const pendingFeedMetaRef = useRef(null);
+  const latestRef = useRef({ s, p, id });
+  latestRef.current = { s, p, id };
+  const cardTimerRef = useRef(null);
+  const rewardTimerRef = useRef(null);
+  const cashAnim = useRollingNumber(shownCash);
+  const netAnim = useRollingNumber(shownNet);
 
   const addFloat = (text, tone = "up") => {
     const fid = Date.now() + "-" + Math.random();
     setFloats((prev) => [...prev.slice(-4), { id: fid, text, tone }]);
     setTimeout(() => {
       setFloats((prev) => prev.filter((x) => x.id !== fid));
-    }, 1550);
+    }, 1750);
   };
+
+  const showReward = (notice, ms = 3200) => {
+    if (rewardTimerRef.current) clearTimeout(rewardTimerRef.current);
+    setRewardToast({ ...notice, key: Date.now() + "-" + Math.random() });
+    rewardTimerRef.current = setTimeout(() => {
+      setRewardToast(null);
+      rewardTimerRef.current = null;
+    }, ms);
+  };
+
+  const showCard = (card, ms = 3400) => {
+    if (cardTimerRef.current) clearTimeout(cardTimerRef.current);
+    setCardToast(card);
+    cardTimerRef.current = setTimeout(() => {
+      setCardToast((cur) => (cur?.at === card.at ? null : cur));
+      cardTimerRef.current = null;
+    }, ms);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (cardTimerRef.current) clearTimeout(cardTimerRef.current);
+      if (rewardTimerRef.current) clearTimeout(rewardTimerRef.current);
+    };
+  }, []);
 
   const triggerCelebrate = (banner) => {
     const key = Date.now() + "-" + Math.random();
     setCelebrate({ key, banner });
     setTimeout(() => {
       setCelebrate((cur) => (cur?.key === key ? null : cur));
-    }, 2400);
+    }, 2600);
+  };
+
+  const flushLanding = () => {
+    const { s: curS, p: curP, id: curId } = latestRef.current;
+    const wasPendingRoll = pendingRollRef.current;
+    pendingRollRef.current = false;
+    setPendingRoll(false);
+
+    const diff = curP.cash - prevCashRef.current;
+    prevCashRef.current = curP.cash;
+    setShownCash(curP.cash);
+    setShownNet(total(curS, curId));
+    setShownLog(curP.log[0] || "");
+
+    const card = pendingCardRef.current;
+    pendingCardRef.current = null;
+    const meta = pendingFeedMetaRef.current;
+    pendingFeedMetaRef.current = null;
+
+    if (!wasPendingRoll && !card && diff === 0) return;
+
+    const place = tiles[curP.pos]?.place || "";
+    if (card) {
+      playCard(card.kind);
+      showCard(card);
+      if (meta?.salary > 0) {
+        addFloat("💰 +" + money(meta.salary) + " xu lương", "up");
+      }
+      return;
+    }
+
+    if (meta?.shielded) {
+      playItem();
+      showReward({
+        tone: "info",
+        badge: "🛡️ MIỄN TIỀN THUÊ",
+        amountText: "0 xu",
+        title: place,
+        detail: "Khiên bảo vệ đã chặn tiền thuê!",
+      });
+      return;
+    }
+
+    if (diff !== 0) {
+      playCoin(diff > 0);
+      addFloat(signed(diff) + " xu", diff > 0 ? "up" : "down");
+      if (wasPendingRoll) {
+        const ownerName =
+          meta && Number.isInteger(meta.ownerId)
+            ? curS.players[meta.ownerId]?.name
+            : "";
+        let badge = diff > 0 ? "🎉 NHẬN THƯỞNG" : "⚠️ BỊ PHẠT / CHI";
+        let title = place;
+        let detail = "";
+        if (meta?.rent > 0) {
+          badge = "💸 TRẢ TIỀN THUÊ";
+          title = ownerName ? "Trả cho " + ownerName : place;
+          detail =
+            meta.salary > 0
+              ? `${place} · Đã gồm lương +${money(meta.salary)} xu`
+              : place;
+        } else if (meta?.salary > 0 && diff > 0) {
+          badge = "💰 LƯƠNG QUA TRẠM";
+          title = place;
+          detail = "Hoàn thành lượt di chuyển";
+        }
+        showReward({
+          tone: diff > 0 ? "pos" : "neg",
+          badge,
+          amountText: signed(diff) + " xu",
+          title,
+          detail,
+        });
+      }
+    }
   };
 
   useEffect(() => {
+    if (pendingRollRef.current) return;
+    setShownNet(total(s, id));
+  }, [s, id]);
+
+  useEffect(() => {
+    if (pendingRollRef.current) return;
+    setShownLog(p.log[0] || "");
+  }, [p.log[0]]);
+
+  useEffect(() => {
+    if (pendingRollRef.current) return;
     const diff = p.cash - prevCashRef.current;
     if (diff !== 0) {
       prevCashRef.current = p.cash;
+      setShownCash(p.cash);
+      setShownNet(total(s, id));
       addFloat(signed(diff) + " xu", diff > 0 ? "up" : "down");
       playCoin(diff > 0);
     }
@@ -624,6 +751,8 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
   useEffect(() => {
     if (p.rolls > prevRollsRef.current) {
       prevRollsRef.current = p.rolls;
+      pendingRollRef.current = true;
+      setPendingRoll(true);
       setDiceToast(true);
       const t = setTimeout(() => setDiceToast(false), 1350);
       return () => clearTimeout(t);
@@ -634,17 +763,21 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
     const at = p.lastCard?.at ?? 0;
     if (at && at > lastCardAtRef.current) {
       lastCardAtRef.current = at;
-      setCardToast(p.lastCard);
-      playCard(p.lastCard.kind);
-      const t = setTimeout(() => {
-        setCardToast((cur) => (cur?.at === at ? null : cur));
-      }, 2650);
-      return () => clearTimeout(t);
+      if (pendingRollRef.current) {
+        pendingCardRef.current = p.lastCard;
+      } else {
+        showCard(p.lastCard);
+        playCard(p.lastCard.kind);
+      }
     }
   }, [p.lastCard?.at]);
 
   const handleMapFx = (item) => {
     const m = item.meta || {};
+    if (item.kind === "roll" && item.id === id) {
+      pendingFeedMetaRef.current = m;
+      return;
+    }
     if (item.kind === "project" && m.done) {
       playCelebrate();
       triggerCelebrate("🎆 Hoàn thành " + m.projectName + "!");
@@ -657,6 +790,15 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
           ? "🎁 Đã gửi quà yêu thương!"
           : "💝 Nhận quà từ " + item.name + "!",
       );
+      if (m.toId === id && m.amount > 0) {
+        showReward({
+          tone: "pos",
+          badge: "💝 NHẬN QUÀ GIA ĐÌNH",
+          amountText: "+" + money(m.amount) + " xu",
+          title: "Từ " + item.name,
+          detail: m.note || "",
+        });
+      }
       return;
     }
     if (item.kind === "market" && m.sub === "buy" && (item.id === id || m.peerId === id)) {
@@ -714,7 +856,10 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
         playStep(index);
       }
       walk(next);
-    }, () => setWalking(false));
+    }, () => {
+      setWalking(false);
+      flushLanding();
+    });
   }, [p.rolls, p.pos]);
   const i = selected ?? p.pos,
     t = tiles[i],
@@ -958,6 +1103,8 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
       </div>
       <FloatingDeltas items={floats} />
       <ConfettiBurst burstKey={celebrate?.key} banner={celebrate?.banner} />
+      <CardPopup card={cardToast} onClose={() => setCardToast(null)} />
+      <RewardPopup notice={rewardToast} onClose={() => setRewardToast(null)} />
       {tab === 0 ? (
         <>
           <div className="mapWrap">
@@ -979,17 +1126,13 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
               }}
             />
             <DiceToast dice={p.dice} active={diceToast} />
-            <CardPopup card={cardToast} />
-            {s.feed?.[0] && (
-              <button
-                className="liveFeed"
-                onClick={() => pick(s.feed[0].pos)}
-                title="Chạm để xem ô trên bản đồ"
-              >
-                {feedIcon(s.feed[0])}
-                <b>{s.feed[0].name}</b> {s.feed[0].text}
-              </button>
-            )}
+            <ActivityFeedStack
+              feed={s.feed}
+              players={s.players}
+              myId={id}
+              feedIcon={feedIcon}
+              onSelect={(pos) => pick(pos)}
+            />
             {inspectedId !== null && s.players[inspectedId] && (() => {
               const m = s.players[inspectedId];
               const mOnline = online.includes(m.id) || m.id === id;
@@ -1150,9 +1293,11 @@ function Play({ s, id, online = [], live, offset, busts, setBusts, profiles }) {
               </p>
             )}
             <p className="notice" aria-live="polite">
-              {renderNoticeParts(
-                p.log[0] || "Kéo bản đồ, chụm hai ngón để thu phóng.",
-              )}
+              {pendingRoll
+                ? "🎲 Đang di chuyển tới ô " + p.pos + "…"
+                : renderNoticeParts(
+                    shownLog || "Kéo bản đồ, chụm hai ngón để thu phóng.",
+                  )}
             </p>
             <button
               disabled={disabled}

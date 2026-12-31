@@ -33,7 +33,7 @@ import { loadModels, loadCharacters, looksSignature } from "./terrain.js";
 import { ChibiSvg } from "./avatars.jsx";
 
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
-const home = 2.45;
+const home = 1.63;
 export const DICE_MS = 440;
 const STEP_MS = 350;
 const skipMotion = () =>
@@ -546,12 +546,15 @@ function Board({
           : DICE_MS + Math.min(12, m.steps || 4) * STEP_MS;
         pushBubble(
           item.id,
-          prefix + diceTxt + outcome,
-          tone,
+          prefix + diceTxt,
+          "normal",
           Math.max(4100, travelMs + 900),
         );
         const destIdx = Number.isInteger(m.to) ? m.to : item.pos;
         setTimeout(() => {
+          if (outcome) {
+            pushBubble(item.id, prefix + diceTxt + outcome, tone, 4100);
+          }
           pushBurst(
             destIdx,
             "ripple",
