@@ -34,7 +34,7 @@ import { ChibiSvg } from "./avatars.jsx";
 
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const home = 1.63;
-export const DICE_MS = 440;
+export const DICE_MS = 1100;
 const STEP_MS = 350;
 const skipMotion = () =>
   document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -606,11 +606,15 @@ function Board({
         const travelMs = skipMotion()
           ? 0
           : DICE_MS + Math.min(12, m.steps || 4) * STEP_MS;
-        pushBubble(
-          item.id,
-          prefix + diceTxt,
-          "normal",
-          Math.max(4100, travelMs + 900),
+        setTimeout(
+          () =>
+            pushBubble(
+              item.id,
+              prefix + diceTxt,
+              "normal",
+              Math.max(4100, travelMs + 900),
+            ),
+          skipMotion() ? 0 : DICE_MS,
         );
         const destIdx = Number.isInteger(m.to) ? m.to : item.pos;
         setTimeout(() => {

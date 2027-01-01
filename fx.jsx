@@ -129,23 +129,49 @@ export const DieFace = memo(function DieFace({ value = 1, rolling = false }) {
   );
 });
 
-export const DiceToast = memo(function DiceToast({ dice, active }) {
-  if (!active || !dice?.length) return null;
-  const sum = dice[0] + dice[1];
-  const isDouble = dice[0] === dice[1];
+const randFace = () => 1 + Math.floor(Math.random() * 6);
+
+// While `rolling`, faces flicker randomly; when it stops, the real values show.
+export function useTumble(dice, rolling) {
+  const [faces, setFaces] = useState([randFace(), randFace()]);
+  useEffect(() => {
+    if (!rolling) return;
+    const t = setInterval(() => setFaces([randFace(), randFace()]), 90);
+    return () => clearInterval(t);
+  }, [rolling]);
+  return rolling || !dice?.length ? faces : dice;
+}
+
+export const RollingDice = memo(function RollingDice({ dice, rolling }) {
+  const faces = useTumble(dice, rolling);
+  return faces.map((x, k) => <DieFace key={k} value={x} rolling={rolling} />);
+});
+
+export const DiceToast = memo(function DiceToast({ dice, active, rolling }) {
+  const faces = useTumble(dice, rolling);
+  if (!active && !rolling) return null;
+  if (!rolling && !dice?.length) return null;
+  const sum = dice?.length ? dice[0] + dice[1] : 0;
+  const isDouble = !rolling && dice?.length && dice[0] === dice[1];
   return (
     <div className="diceShowcase" aria-hidden="true">
       <div className={"dicePair" + (isDouble ? " isDouble" : "")}>
-        <DieFace value={dice[0]} rolling />
-        <DieFace value={dice[1]} rolling />
+        <DieFace value={faces[0]} rolling={rolling} />
+        <DieFace value={faces[1]} rolling={rolling} />
       </div>
       <div className="diceSumTag">
-        <b>{sum} bước</b>
-        {isDouble ? (
-          <span>✨ ĐỔ ĐÔI!</span>
-        ) : sum >= 10 ? (
-          <span>🔥 ĐIỂM CAO!</span>
-        ) : null}
+        {rolling ? (
+          <b>Đang gieo…</b>
+        ) : (
+          <>
+            <b>{sum} bước</b>
+            {isDouble ? (
+              <span>✨ ĐỔ ĐÔI!</span>
+            ) : sum >= 10 ? (
+              <span>🔥 ĐIỂM CAO!</span>
+            ) : null}
+          </>
+        )}
       </div>
     </div>
   );

@@ -50,11 +50,18 @@ import {
   playCard,
   playItem,
   playCelebrate,
+  playRent,
+  playError,
+  playLand,
+  playReaction,
+  playQuest,
+  playTick,
 } from "./sound.js";
 import {
   RollingStat,
   DieFace,
   DiceToast,
+  RollingDice,
   CardPopup,
   RewardPopup,
   ActivityFeedStack,
@@ -1060,7 +1067,7 @@ function Play({
     if (newlyReceived.length > 0) {
       const latest = newlyReceived[0];
       if (reactionTimerRef.current) clearTimeout(reactionTimerRef.current);
-      playCoin(true);
+      playReaction();
       setReactionNotice(latest);
       reactionTimerRef.current = setTimeout(() => {
         setReactionNotice((cur) => (cur?.key === latest.key ? null : cur));
@@ -1130,7 +1137,7 @@ function Play({
         Number.isInteger(meta.ownerId) && curS.players[meta.ownerId]
           ? curS.players[meta.ownerId].name
           : "chủ đất";
-      playCoin(false);
+      playRent();
       addFloat(
         diff !== 0 ? signed(diff) + " xu" : "−" + money(meta.rent) + " xu",
         diff > 0 ? "up" : "down",
@@ -1214,7 +1221,7 @@ function Play({
       pendingRollRef.current = true;
       setPendingRoll(true);
       setDiceToast(true);
-      const t = setTimeout(() => setDiceToast(false), 1350);
+      const t = setTimeout(() => setDiceToast(false), DICE_MS + 1500);
       return () => clearTimeout(t);
     }
   }, [p.rolls]);
@@ -1386,10 +1393,11 @@ function Play({
       walk(next);
     }, () => {
       setWalking(false);
+      playLand();
       flushLanding();
     });
   }, [p.rolls, p.pos]);
-  const i = selected ?? p.pos,
+  const i = selected ?? step,
     t = tiles[i],
     d = s.lots[i],
     left = Math.max(0, Math.ceil((s.end - (s.paused || now + offset)) / 1000)),
@@ -1406,6 +1414,7 @@ function Play({
     try {
       await (sendAction ? sendAction(a) : api("action", a));
     } catch (e) {
+      playError();
       warn(e.message);
     } finally {
       if (isRoll) {
@@ -1414,6 +1423,10 @@ function Play({
       }
     }
   }
+  useEffect(() => {
+    if (s.paused || !live || left <= 0 || left > 10) return;
+    playTick(left <= 3);
+  }, [left]);
   const runRef = useRef(null);
   runRef.current = run;
   const handleReactFeed = useCallback(
@@ -1515,7 +1528,7 @@ function Play({
       }
     }
     if (newlyDone.length > 0) {
-      playCoin(true);
+      playQuest();
       for (const title of newlyDone.slice(0, 2)) {
         addFloat("🎉 Hoàn thành: " + title, "up");
       }
@@ -1702,7 +1715,7 @@ function Play({
                 onMapFx: stableHandleMapFx,
               }}
             />
-            <DiceToast dice={p.dice} active={diceToast} />
+            <DiceToast dice={p.dice} active={diceToast} rolling={rollingNow} />
             <ActivityFeedStack
               feed={s.feed}
               players={s.players}
@@ -1827,12 +1840,28 @@ function Play({
                 ) : (!d && i === p.pos) || (d?.id === id && d.level < 100) ? (
                   <button
                     className="buy lotActBtn"
-                    disabled={disabled}
+                    title={
+                      !d && p.boughtLap
+                        ? "Mỗi vòng chỉ mua 1 lô đất"
+                        : d && (p.buildsLap || 0) >= 3
+                          ? "Đã nâng cấp 3 lần trong vòng này"
+                          : ""
+                    }
+                    disabled={
+                      disabled ||
+                      (!d && !!p.boughtLap) ||
+                      (!!d && (p.buildsLap || 0) >= 3)
+                    }
                     onClick={() =>
                       run({ kind: "invest", i, level: d?.level ?? -1 })
                     }
                   >
-                    {d ? "Xây +1" : "Mua"} · {money(finalInvestPrice)}
+                    {d
+                      ? "Xây +1 (" + (p.buildsLap || 0) + "/3)"
+                      : p.boughtLap
+                        ? "Đã mua vòng này"
+                        : "Mua"}{" "}
+                    · {money(finalInvestPrice)}
                     {buffs.discount ? " (−20%)" : ""}
                   </button>
                 ) : (
@@ -1871,7 +1900,9 @@ function Play({
             )}
             <p className="notice" aria-live="polite">
               {pendingRoll
-                ? "🎲 Đang di chuyển tới ô " + p.pos + "…"
+                ? rollingNow
+                  ? "🎲 Đang gieo xúc xắc…"
+                  : "🚶 Đang di chuyển…"
                 : renderNoticeParts(
                     shownLog || "Kéo bản đồ, chụm hai ngón để thu phóng.",
                   )}
@@ -1881,11 +1912,9 @@ function Play({
               className={"primary rollBtn" + (rollingNow ? " rolling" : "")}
               onClick={() => run({ kind: "roll" })}
             >
-              {p.dice.length ? (
+              {p.dice.length || rollingNow ? (
                 <span className="diceInline">
-                  {p.dice.map((x, k) => (
-                    <DieFace key={k} value={x} rolling={rollingNow} />
-                  ))}
+                  <RollingDice dice={p.dice} rolling={rollingNow} />
                 </span>
               ) : (
                 "🎲 "

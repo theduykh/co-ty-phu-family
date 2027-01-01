@@ -165,7 +165,7 @@ export const tiles = legs.flatMap((place, k) =>
       name: type === "Đất" ? site + " " + (k + 1) : type,
       type,
       region: regions[k >> 2],
-      price: type === "Đất" ? 40000 + (k % 4) * 12000 + j * 6000 : 0,
+      price: type === "Đất" ? 80000 + (k % 4) * 24000 + j * 12000 : 0,
       x,
       y,
     };
@@ -177,9 +177,9 @@ export const H = 3600000,
 export const defaults = {
   cash: 1000000,
   land: 100,
-  rent: 3,
-  income: 5000,
-  salary: 12000,
+  rent: 4,
+  income: 8000,
+  salary: 20000,
 };
 export const strategies = {
   safe: {
@@ -364,9 +364,7 @@ export const staminaRate = (stamina = MAX_STAMINA) =>
       ? 1.0
       : stamina >= 30
         ? 0.8
-        : stamina >= 10
-          ? 0.5
-          : 0.2;
+        : 0.7;
 export const ITEM_DEFS = {
   shield: {
     id: "shield",
@@ -430,13 +428,25 @@ const CHANCE_CARDS = [
     item: "lucky",
   },
 ];
+export const MAX_BUILDS_PER_LAP = 3;
+// Phần thưởng nhỏ khi dừng ở ô đất trống (xác suất 30%)
+const LUCKY_FINDS = [
+  { title: "Nhặt được tiền rơi", desc: "Ai đó làm rơi mớ tiền lẻ bên lề đường.", cash: 8000 },
+  { title: "Bác hàng xóm cho quà", desc: "Bác bán dừa gửi chút tiền uống nước.", cash: 12000 },
+  { title: "Gặp mối bán hàng", desc: "Bán được mẻ kẹo dừa ngay ven đường.", cash: 15000 },
+  { title: "Nhặt được khiên", desc: "Một chiếc khiên miễn thuê nằm dưới gốc dừa.", item: "shield" },
+  { title: "Nước dừa giải khát", desc: "Uống ly nước dừa tươi, khỏe hẳn ra.", item: "energy" },
+  { title: "Phiếu giảm giá rơi", desc: "Tờ phiếu giảm phí xây nhà bay đến chân bạn.", item: "discount" },
+  { title: "Cỏ bốn lá", desc: "Nhặt được cỏ bốn lá ven đồng.", item: "lucky" },
+  { title: "Lì xì bất ngờ", desc: "Cô chú đi ngang lì xì lấy hên.", cash: 20000 },
+];
 const RISK_CARDS = [
-  { title: "Sửa ghe", desc: "Ghe chở dừa cần vá nhẹ.", cash: -8000 },
-  { title: "Hỏng xe máy", desc: "Thay ruột xe giữa đường.", cash: -15000 },
-  { title: "Ăn cưới họ hàng", desc: "Gửi phong bì chúc mừng đôi trẻ.", cash: -30000 },
-  { title: "Sửa mái nhà", desc: "Mùa mưa nên dặm lại mái tôn.", cash: -20000 },
-  { title: "Mua trái cây biếu", desc: "Ghé chợ mua sầu riêng về nhà.", cash: -12000 },
-  { title: "Đóng quỹ xóm", desc: "Chung tay làm đèn đường.", cash: -10000 },
+  { title: "Sửa ghe", desc: "Ghe chở dừa cần vá nhẹ.", cash: -16000 },
+  { title: "Hỏng xe máy", desc: "Thay ruột xe giữa đường.", cash: -30000 },
+  { title: "Ăn cưới họ hàng", desc: "Gửi phong bì chúc mừng đôi trẻ.", cash: -60000 },
+  { title: "Sửa mái nhà", desc: "Mùa mưa nên dặm lại mái tôn.", cash: -40000 },
+  { title: "Mua trái cây biếu", desc: "Ghé chợ mua sầu riêng về nhà.", cash: -24000 },
+  { title: "Đóng quỹ xóm", desc: "Chung tay làm đèn đường.", cash: -20000 },
 ];
 const defaultItems = () => ({ shield: 1, energy: 1, discount: 0, lucky: 0 });
 const defaultBuffs = () => ({ shield: false, discount: false, lucky: 0 });
@@ -722,13 +732,13 @@ export const makeDaily = (now = Date.now()) => ({
 export const priceOf = (i, s) =>
   Math.round((tiles[i].price * (s?.rules ?? defaults).land) / 100);
 export const cost = (i, l, s) =>
-  Math.round((priceOf(i, s) * (100 + 3 * l)) / 1000);
+  Math.round((priceOf(i, s) * (100 + 3 * l)) / 500);
 export const rent = (i, l, s) =>
   Math.round(
     ((priceOf(i, s) * (s?.rules ?? defaults).rent) / 100) * (1 + 0.15 * l),
   );
 export const value = (i, l, s) =>
-  priceOf(i, s) + Math.round(priceOf(i, s) * (0.1 * l + 0.0015 * l * (l - 1)));
+  priceOf(i, s) + Math.round(priceOf(i, s) * (0.2 * l + 0.003 * l * (l - 1)));
 export const assetValue = (s, id) =>
   s.lots.reduce((n, d, i) => (d?.id === id ? n + value(i, d.level, s) : n), 0);
 export const total = (s, id) => s.players[id].cash + assetValue(s, id);
@@ -1030,8 +1040,13 @@ function pushFeed(s, p, text, now, isAuto, kind = "roll", meta = null) {
 function invest(s, p, i, now = Date.now(), isAuto = false) {
   ensurePlayer(s, p, now);
   const d = s.lots[i];
-  if (!tiles[i]?.price || (d ? d.id !== p.id || d.level >= 100 : p.pos !== i))
+  if (!tiles[i]?.price || (d && (d.id !== p.id || d.level >= 100)))
     throw Error("Không thể đầu tư tại ô này");
+  if (!d && p.pos !== i) throw Error("Không thể đầu tư tại ô này");
+  if (!d && p.boughtLap)
+    throw Error("Mỗi vòng chỉ mua được 1 lô đất, hãy đi qua ô xuất phát để mua tiếp");
+  if (d && (p.buildsLap || 0) >= MAX_BUILDS_PER_LAP)
+    throw Error("Mỗi vòng chỉ nâng cấp tối đa " + MAX_BUILDS_PER_LAP + " lần, hãy đi qua ô xuất phát");
   const basePrice = d ? cost(i, d.level, s) : priceOf(i, s);
   const useDiscount = !isAuto && p.buffs.discount;
   const price = useDiscount ? Math.round(basePrice * 0.8) : basePrice;
@@ -1039,6 +1054,8 @@ function invest(s, p, i, now = Date.now(), isAuto = false) {
   p.cash -= price;
   if (useDiscount) p.buffs.discount = false;
   s.lots[i] = { id: p.id, level: d ? d.level + 1 : 0 };
+  if (d) p.buildsLap = (p.buildsLap || 0) + 1;
+  else p.boughtLap = true;
   if (!isAuto) {
     addQuest(s, p, now, "invest", 1);
     if (d) addQuest(s, p, now, "build", 1);
@@ -1088,6 +1105,7 @@ function autoInvest(s, p, now) {
     (cfg.buy || (cfg.strategy === "developer" && ownedCount < 3)) &&
     t.price &&
     !d &&
+    !p.boughtLap &&
     price >= (cfg.minPrice ?? 0) &&
     price <= (cfg.maxPrice ?? 500000) &&
     p.cash >= cfg.reserve + price;
@@ -1100,6 +1118,7 @@ function autoInvest(s, p, now) {
     t.price &&
     d &&
     d.id === p.id &&
+    (p.buildsLap || 0) < MAX_BUILDS_PER_LAP &&
     d.level < Math.min(100, cfg.maxLevel) &&
     price >= (cfg.minPrice ?? 0) &&
     price <= (cfg.maxPrice ?? 500000) &&
@@ -1108,13 +1127,12 @@ function autoInvest(s, p, now) {
     invest(s, p, i, now, true);
     return;
   }
-  if (cfg.build && cfg.strategy === "developer") {
+  if (cfg.build && cfg.strategy === "developer" && (p.buildsLap || 0) < MAX_BUILDS_PER_LAP) {
     let bestIdx = -1;
     let bestCost = Infinity;
     for (let k = 0; k < s.lots.length; k++) {
       const lot = s.lots[k];
-      if (lot?.id !== p.id || lot.level >= Math.min(100, cfg.maxLevel))
-        continue;
+      if (lot?.id !== p.id || lot.level >= Math.min(100, cfg.maxLevel)) continue;
       const c = cost(k, lot.level, s);
       if (p.cash >= cfg.reserve + c && c < bestCost) {
         bestCost = c;
@@ -1143,6 +1161,10 @@ function move(s, p, now, die, auto) {
     msg = "";
   for (let n = steps; n; n--) {
     p.pos = (p.pos + 1) % 96;
+    if (p.pos === 0) {
+      p.boughtLap = false;
+      p.buildsLap = 0;
+    }
     if (p.pos % 24 === 0 && now - p.paid[p.pos / 24] >= H / 2) {
       p.paid[p.pos / 24] = now;
       const sal = Math.round((s.rules ?? defaults).salary * eff);
@@ -1217,6 +1239,31 @@ function move(s, p, now, die, auto) {
       title: card.title,
       desc: card.desc,
       cash: card.cash,
+    };
+    msg += card.title;
+  } else if (t.type === "Đất" && !d && (i * 7 + p.rolls * 5 + steps) % 10 < 3) {
+    const card = LUCKY_FINDS[(i + p.rolls * 3 + steps) % LUCKY_FINDS.length];
+    const luckyMult = p.buffs.lucky > 0 ? 1.5 : 1;
+    const gain = Math.round((card.cash || 0) * eff * luckyMult);
+    delta += gain;
+    bonusGain += gain;
+    if (card.item) p.items[card.item] = (p.items[card.item] || 0) + 1;
+    p.lastCard = {
+      kind: "chance",
+      title: card.title,
+      desc: card.desc,
+      cash: gain,
+      item: card.item || null,
+      stamina: 0,
+      at: now,
+    };
+    cardMeta = {
+      kind: "chance",
+      title: card.title,
+      desc: card.desc,
+      cash: gain,
+      item: card.item || null,
+      stamina: 0,
     };
     msg += card.title;
   }

@@ -39,7 +39,10 @@ test("96 ô, 10 người, tranh mua, trả tiền thuê, tiền âm", () => {
   assert.throws(() => act(s, 1, buy, start));
   s.players[0].cash = 10000000;
   const n = total(s, 0);
-  for (let level = 0; level < 100; level++) act(s, 0, { ...buy, level }, start);
+  for (let level = 0; level < 100; level++) {
+    s.players[0].buildsLap = 0;
+    act(s, 0, { ...buy, level }, start);
+  }
   assert.equal(total(s, 0), n);
   assert.throws(() => act(s, 0, { ...buy, level: 100 }, start));
   s.players[2].cash = 0;
@@ -48,6 +51,19 @@ test("96 ô, 10 người, tranh mua, trả tiền thuê, tiền âm", () => {
   assert.equal(n - total(s, 0), s.players[2].cash);
   roll(2);
   assert.equal(s.players[2].pos, 4);
+});
+test("giới hạn: 1 lô mua/vòng, tối đa 3 lần nâng cấp/vòng, nâng cấp được từ xa", () => {
+  const s = create(start);
+  const p = s.players[0];
+  p.pos = 2; p.cash = 10000000;
+  act(s, 0, { kind: "invest", i: 2, level: -1 }, start);
+  p.pos = 3;
+  assert.throws(() => act(s, 0, { kind: "invest", i: 3, level: -1 }, start));
+  p.pos = 4;
+  for (let lv = 0; lv < 3; lv++) act(s, 0, { kind: "invest", i: 2, level: lv }, start);
+  assert.throws(() => act(s, 0, { kind: "invest", i: 2, level: 3 }, start));
+  p.buildsLap = 0; p.boughtLap = false;
+  act(s, 0, { kind: "invest", i: 2, level: 3 }, start);
 });
 test("ủy thác mặc định bật, hàng chờ cách nhau 20 giây, gieo tay dừng tự động", () => {
   const s = create(start);
@@ -62,7 +78,7 @@ test("ủy thác mặc định bật, hàng chờ cách nhau 20 giây, gieo tay 
   act(copy, 0, { kind: "roll" }, start + interval + 12 * stagger, die);
   advance(copy, start + H + 12 * stagger, die);
   assert.equal(copy.players[0].rolls, 2);
-  assert.equal(copy.players[1].cash, 1005000);
+  assert.equal(copy.players[1].cash, 1008000);
   // Test 20s staggered queue when all 13 players are on auto
   const q = create(start);
   advance(q, start + interval, die);
@@ -129,10 +145,10 @@ test("chiến lược ủy thác, báo cáo quay lại và nhiệm vụ hằng n
   const rep = summarizeReport(s, s.players[2], start + 2 * interval + 12 * stagger);
   assert(hasAwayActivity(rep));
   assert.equal(rep.rolls, 2);
-  assert.equal(rep.buys, 2);
+  assert.equal(rep.buys, 1);
   assert(rep.rentIn > 0);
   act(s, 2, { kind: "report_ack" }, start + 2 * interval + 12 * stagger);
-  assert.equal(s.players[2].lastReport.buys, 2);
+  assert.equal(s.players[2].lastReport.buys, 1);
   assert.equal(hasAwayActivity(s.players[2].away), false);
   // Daily & Flash quests: auto does NOT count, rent_in requires owner auto OFF
   const earnQ = s.players[2].daily.quests.find((q) => q.id === "d_earn_easy");
@@ -199,8 +215,8 @@ test("thể lực, thẻ sự kiện và vật phẩm hoạt động đúng", ()
   assert.equal(staminaRate(100), 1.2);
   assert.equal(staminaRate(60), 1.0);
   assert.equal(staminaRate(40), 0.8);
-  assert.equal(staminaRate(20), 0.5);
-  assert.equal(staminaRate(5), 0.2);
+  assert.equal(staminaRate(20), 0.7);
+  assert.equal(staminaRate(5), 0.7);
   const s = create(start);
   // Stamina decreases on manual roll and recovers on tick
   act(s, 0, { kind: "roll" }, start, die);
@@ -227,7 +243,7 @@ test("thể lực, thẻ sự kiện và vật phẩm hoạt động đúng", ()
   act(s, 3, { kind: "use_item", itemId: "discount" }, start + interval);
   const p3Cash = s.players[3].cash;
   act(s, 3, { kind: "invest", i: 2, level: -1 }, start + interval);
-  assert.equal(p3Cash - s.players[3].cash, Math.round(52000 * 0.8));
+  assert.equal(p3Cash - s.players[3].cash, Math.round(104000 * 0.8));
   // Event card recorded when landing on Cơ hội (tile 6)
   s.players[4].pos = 4;
   act(s, 4, { kind: "roll" }, start + interval, die); // lands on tile 6 (Cơ hội)
@@ -368,7 +384,10 @@ test("giao thức Delta thu nhỏ >98% gói tin và khôi phục state chính x�
   );
   for (let lv = 0; lv < 5; lv++) {
     stepAndVerify(
-      () => act(s, 0, { kind: "invest", i: 2, level: lv }, start),
+      () => {
+        s.players[0].buildsLap = 0;
+        act(s, 0, { kind: "invest", i: 2, level: lv }, start);
+      },
       900,
     );
   }
