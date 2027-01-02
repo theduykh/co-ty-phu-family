@@ -410,6 +410,14 @@ for (const file of [
 ]) {
   files.set("/" + file, readFileSync("dist/" + file));
 }
+const portraits = new Map();
+const previews = new Map();
+for (const id of names.keys()) {
+  const path = "dist/portraits/" + id + ".jpg";
+  if (existsSync(path)) portraits.set("/api/portraits/" + id, readFileSync(path));
+  const preview = "dist/previews/" + id + ".jpg";
+  if (existsSync(preview)) previews.set("/api/previews/" + id, readFileSync(preview));
+}
 const hash = (t) => createHash("sha256").update(t).digest("hex");
 
 function getSessionFromCookie(req) {
@@ -454,6 +462,21 @@ const server = http.createServer(async (req, res) => {
   }
   try {
     const { key, session } = getSessionFromCookie(req);
+    if (req.method === "GET" && previews.has(path)) {
+      res.writeHead(200, {
+        "Content-Type": "image/jpeg",
+        "Cache-Control": "public, max-age=600",
+      });
+      return res.end(previews.get(path));
+    }
+    if (req.method === "GET" && portraits.has(path)) {
+      if (!session || session.until < Date.now()) return reply(401, {});
+      res.writeHead(200, {
+        "Content-Type": "image/jpeg",
+        "Cache-Control": "private, max-age=600",
+      });
+      return res.end(portraits.get(path));
+    }
     if (req.method === "GET" && path === "/api/events") {
       if (!session || session.until < Date.now()) return reply(401, {});
       res.writeHead(200, {
@@ -491,6 +514,8 @@ const server = http.createServer(async (req, res) => {
     if (path === "/api/lobby")
       return reply(200, {
         profiles: admin?.profiles(),
+        portraitIds: [...names.keys()].filter(id => portraits.has("/api/portraits/" + id)),
+        previewIds: [...names.keys()].filter(id => previews.has("/api/previews/" + id)),
         phase: admin ? phase(state) : "open",
         trial: !!state?.trial,
       });
@@ -508,7 +533,10 @@ const server = http.createServer(async (req, res) => {
         await update(undefined, undefined, a);
       const online = onlineIds();
       if (a.op === "online") return reply(200, { online });
-      return reply(200, admin.status(state, online));
+      return reply(200, {
+        ...admin.status(state, online),
+        previewIds: [...names.keys()].filter(id => previews.has("/api/previews/" + id)),
+      });
     }
     if (path === "/api/login") {
       const id = a.id;

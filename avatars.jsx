@@ -367,6 +367,12 @@ export const ChibiSvg = memo(function ChibiSvg({
   );
 });
 
+export function memberPhoto(id, profile, availableIds, preview = false) {
+  if (profile?.photo) return profile.photo;
+  if (!availableIds?.includes(id)) return undefined;
+  return import.meta.env.BASE_URL + (preview ? "api/previews/" : "api/portraits/") + id;
+}
+
 export const Avatar = memo(function Avatar({
   id = 0,
   photo,

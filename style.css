@@ -1996,12 +1996,19 @@ nav button {
   gap: 3px;
   font-weight: 800;
 }
-.ownerDot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
+.game :is(.metaOwner, .liveFeed, .floatPill) :is(.portrait, .chibiAvatar) {
+  width: 19px;
+  height: 19px;
   flex-shrink: 0;
+}
+.game :is(.feedText, .rewardBadge, .reactionNoticeToast) :is(.portrait, .chibiAvatar) {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
+.game .rankRow :is(.portrait, .chibiAvatar) {
+  width: 32px;
+  height: 32px;
 }
 .metaEmpty {
   color: #15803d;
@@ -2267,6 +2274,14 @@ nav button {
   touch-action:pan-y;
 }
 .mapCrowd button { padding:10px; background:transparent; color:#114e49; }
+.mapCrowd button:not(:first-child) {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  padding:6px;
+  font-size:13px;
+}
+.mapCrowd img { border:2px solid; border-radius:50%; object-fit:cover; }
 .mapCrowd button:first-child { grid-column:1/-1; background:#114e49; color:white; }
 @media (prefers-reduced-motion:no-preference){
  .mapActor.isHop { transition:transform var(--step-time) linear; }

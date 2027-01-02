@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { LOOK_OPTIONS, normalizeLook } from "./game.js";
-import { ChibiSvg } from "./avatars.jsx";
+import { Avatar, memberPhoto } from "./avatars.jsx";
 import "./admin.css";
 const tabs = ["Mùa giải", "Gia đình", "Kinh tế", "Bản lưu"];
 const symbols = [
@@ -130,11 +130,7 @@ export default function Admin() {
   }, [token]);
   const avatar = (p, i) => (
     <span className="av">
-      {p.photo ? (
-        <img alt="" src={p.photo} />
-      ) : (
-        <ChibiSvg id={i} look={p.look} mode="avatar" />
-      )}
+      <Avatar id={i} look={p.look} photo={memberPhoto(i, p, d?.previewIds, true)} />
     </span>
   );
   const left = d
@@ -407,7 +403,7 @@ export default function Admin() {
                       />
                     </label>
                     <button type="button" onClick={() => pick("")}>
-                      Dùng biểu tượng
+                      Dùng ảnh mặc định
                     </button>
                   </div>
                   <label>

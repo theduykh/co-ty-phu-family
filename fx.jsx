@@ -220,7 +220,7 @@ export const CardPopup = memo(function CardPopup({ card, onClose }) {
   );
 });
 
-export const RewardPopup = memo(function RewardPopup({ notice, onClose }) {
+export const RewardPopup = memo(function RewardPopup({ notice, avatar, onClose }) {
   if (!notice) return null;
   const tone = notice.tone || "pos";
   const tier = notice.tier === 3 ? 3 : 2;
@@ -261,7 +261,7 @@ export const RewardPopup = memo(function RewardPopup({ notice, onClose }) {
           className={"rewardModal tier-3 " + tone}
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="rewardBadge">{notice.badge}</div>
+          <div className="rewardBadge">{avatar} {notice.badge}</div>
           {notice.amountText && (
             <div className="rewardBigAmount">{notice.amountText}</div>
           )}
@@ -293,7 +293,7 @@ export const RewardPopup = memo(function RewardPopup({ notice, onClose }) {
         aria-live="assertive"
         title="Chạm để đóng"
       >
-        <div className="rewardBadge">{notice.badge}</div>
+        <div className="rewardBadge">{avatar} {notice.badge}</div>
         {notice.amountText && (
           <div className="rewardBigAmount">{notice.amountText}</div>
         )}
@@ -453,6 +453,7 @@ export const ActivityFeedStack = memo(function ActivityFeedStack({
   feed,
   players,
   myId,
+  face,
   feedIcon,
   onSelect,
   onReact,
@@ -620,7 +621,7 @@ export const ActivityFeedStack = memo(function ActivityFeedStack({
               onClick={() => toggleReactBar(item.fid)}
               title="Chạm để thả biểu cảm"
             >
-              {detail.icon ?? feedIcon(item)}
+              {face(item.id)} {detail.icon ?? feedIcon(item)}
               {detail.body}
             </button>
             {isOpen && (
@@ -669,6 +670,7 @@ export const ActivityFeedStack = memo(function ActivityFeedStack({
 });
 
 export const ReactionNoticeToast = memo(function ReactionNoticeToast({
+  avatar,
   notice,
   onClose,
 }) {
@@ -681,6 +683,7 @@ export const ReactionNoticeToast = memo(function ReactionNoticeToast({
       aria-live="polite"
       title="Chạm để đóng"
     >
+      {avatar}
       <span className="reactNoticeEmoji">{notice.emoji}</span>
       <span className="reactNoticeText">
         <b>{notice.fromName}</b> đã thả <b>{notice.emoji}</b> cho hoạt động của bạn!

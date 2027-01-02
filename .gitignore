@@ -12,3 +12,10 @@ release.tar.gz
 admin-access/
 deploy/output/
 vps-info.txt
+
+# Private family photos
+/avatar/
+/public/portraits/*
+/public/previews/*
+!/public/portraits/.gitkeep
+!/public/previews/.gitkeep

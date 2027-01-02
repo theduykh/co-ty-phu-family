@@ -117,3 +117,12 @@ docker compose exec -T db psql -U postgres -d family_verify -c 'SELECT id, lengt
 ```
 
 Không dùng `docker compose down -v` với dữ liệu cần giữ. Theo dõi CPU/RAM khi nhiều thiết bị gieo liên tục. Nếu build trên VPS ảnh hưởng dịch vụ khác, build image trên máy phát triển rồi chuyển image. Giới hạn container trong compose.yaml áp dụng khi chạy, không giới hạn công đoạn build.
+
+### Ảnh đại diện gia đình
+
+Ảnh cá nhân được giữ ngoài Git. Trước khi build, đặt ảnh JPEG vuông theo ID người chơi (từ 0 theo thứ tự trong `game.js`) vào hai thư mục sau.
+
+- `public/previews/<id>.jpg` dùng ảnh 64 × 64 px công khai trên màn hình đăng nhập.
+- `public/portraits/<id>.jpg` dùng ảnh 160 × 160 px sau khi đăng nhập qua máy chủ game.
+
+Khi thiếu ảnh, game dùng chân dung mặc định. Giữ bản sao ảnh riêng khi chuyển máy hoặc triển khai lại. Dùng máy chủ game để phục vụ bản build vì máy chủ tệp tĩnh có thể công khai toàn bộ ảnh.

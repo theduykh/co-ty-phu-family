@@ -39,7 +39,7 @@ import {
 import { applyPatch } from "./protocol.js";
 import Admin from "./Admin.jsx";
 import Board, { DICE_MS, travel } from "./Board.jsx";
-import { Avatar, LookModal } from "./avatars.jsx";
+import { Avatar, LookModal, memberPhoto } from "./avatars.jsx";
 import { loadCharacters, looksSignature } from "./terrain.js";
 import {
   isSoundOn,
@@ -303,7 +303,7 @@ function App() {
   const face = (i, lookOverride) => (
     <Avatar
       id={i}
-      photo={lobby.profiles?.[i]?.photo}
+      photo={memberPhoto(i, lobby.profiles?.[i], lobby.previewIds, true)}
       look={lookOverride ?? lobby.profiles?.[i]?.look}
       bust={busts?.[i]}
     />
@@ -614,6 +614,7 @@ function App() {
           busts,
           setBusts,
           profiles: lobby.profiles,
+          portraitIds: lobby.portraitIds,
           sendAction,
         }}
       />
@@ -938,7 +939,7 @@ function ListLotModal({ lotIdx, lot, listing, s, onClose, onConfirm, onSellBank 
     </div>
   );
 }
-function ReportCard({ report, onClose, ackLabel = "Đã hiểu" }) {
+function ReportCard({ avatar, report, onClose, ackLabel = "Đã hiểu" }) {
   if (!report) return null;
   const rows = [
     ["Thời gian vắng", formatAway(report.awayMs)],
@@ -958,7 +959,7 @@ function ReportCard({ report, onClose, ackLabel = "Đã hiểu" }) {
   return (
     <div className="reportBackdrop" role="dialog" aria-modal="true">
       <div className="reportCard">
-        <h2>Báo cáo khi quay lại</h2>
+        <h2>{avatar} Báo cáo khi quay lại</h2>
         <p className="reportLead">
           Tổng tài sản thay đổi <b>{signed(report.netDelta)} xu</b>
         </p>
@@ -986,6 +987,7 @@ function Play({
   busts,
   setBusts,
   profiles,
+  portraitIds,
   sendAction,
 }) {
   const p = s.players[id],
@@ -1114,6 +1116,7 @@ function Play({
             newlyReceived.push({
               key,
               emoji,
+              fromId,
               fromName: s.players[fromId]?.name || "Người nhà",
             });
           }
@@ -1204,6 +1207,7 @@ function Play({
         tone: "neg",
         badge: "💸 TRẢ TIỀN THUÊ",
         amountText: "−" + money(meta.rent) + " xu",
+        memberId: meta.ownerId,
         title: "Trả cho " + ownerName,
         detail:
           meta.salary > 0
@@ -1324,11 +1328,12 @@ function Play({
             tone: "pos",
             badge: m.amount >= 100000 ? "🏆 QUÀ LỚN GIA ĐÌNH" : "💝 NHẬN QUÀ GIA ĐÌNH",
             amountText: "+" + money(m.amount) + " xu",
+            memberId: item.id,
             title: "Từ " + item.name,
             detail: m.note || "",
           });
         } else {
-          addFloat("💝 +" + money(m.amount) + " xu từ " + item.name, "up");
+          addFloat(<>{face(item.id)} 💝 +{money(m.amount)} xu từ {item.name}</>, "up");
         }
       } else {
         triggerCelebrate("🎁 Đã gửi quà yêu thương!");
@@ -1358,6 +1363,7 @@ function Play({
           badge: "🏆 BÁN ĐẤT THÀNH CÔNG",
           amountText: "+" + money(price) + " xu",
           title: tiles[m.lotIdx]?.place || "Lô đất gia đình",
+          memberId: item.id,
           detail: "Giao dịch với " + item.name,
         });
       } else {
@@ -1424,10 +1430,10 @@ function Play({
     [],
   );
 
-  const face = (pid) => (
+  const face = (pid) => s.players[pid] && (
     <Avatar
       id={pid}
-      photo={profiles?.[pid]?.photo}
+      photo={memberPhoto(pid, profiles?.[pid], portraitIds)}
       look={s.players[pid]?.look ?? profiles?.[pid]?.look}
       bust={busts?.[pid]}
     />
@@ -1761,8 +1767,9 @@ function Play({
       <FloatingDeltas items={floats} />
       <ConfettiBurst burstKey={celebrate?.key} banner={celebrate?.banner} />
       <CardPopup card={cardToast} onClose={() => setCardToast(null)} />
-      <RewardPopup notice={rewardToast} onClose={() => setRewardToast(null)} />
+      <RewardPopup avatar={face(rewardToast?.memberId)} notice={rewardToast} onClose={() => setRewardToast(null)} />
       <ReactionNoticeToast
+        avatar={face(reactionNotice?.fromId)}
         notice={reactionNotice}
         onClose={() => setReactionNotice(null)}
       />
@@ -1778,6 +1785,7 @@ function Play({
                 walking,
                 selected,
                 profiles,
+                portraitIds,
                 online,
                 topIconByPlayer,
                 activeMood,
@@ -1792,6 +1800,7 @@ function Play({
               feed={s.feed}
               players={s.players}
               myId={id}
+              face={face}
               feedIcon={feedIcon}
               onSelect={pick}
               onReact={handleReactFeed}
@@ -1875,10 +1884,7 @@ function Play({
                       className="metaOwner"
                       style={{ color: colors[d.id] }}
                     >
-                      <i
-                        className="ownerDot"
-                        style={{ background: colors[d.id] }}
-                      />
+                      {face(d.id)}
                       {s.players[d.id].name}
                     </span>
                   ) : (
@@ -2044,7 +2050,7 @@ function Play({
               </div>
               {landSub === "mine" ? (
                 <>
-                  <h2>Đất của {p.name}</h2>
+                  <h2>{face(id)} Đất của {p.name}</h2>
                   <p>Chạm vào lô đất để nâng cấp hoặc rao bán trên chợ.</p>
                   {!s.lots.some((l) => l?.id === id) && (
                     <p>Gieo đến đất trống rồi chọn Mua.</p>
@@ -2259,7 +2265,7 @@ function Play({
                       <div className="famCard feedCard" key={item.fid || idx}>
                         <div className="famHead">
                           <span className="feedText">
-                            {feedIcon(item)}
+                            {face(item.id)} {feedIcon(item)}
                             <b>{item.name}</b> {item.text}
                           </span>
                           <small>{item.at ? formatTime(item.at) : ""}</small>
@@ -2881,6 +2887,7 @@ function Play({
       )}
       {activeReport && (
         <ReportCard
+          avatar={face(id)}
           report={activeReport}
           ackLabel={pendingSummary ? "Đã hiểu" : "Đóng"}
           onClose={async () => {

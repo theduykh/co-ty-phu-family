@@ -1,6 +1,7 @@
 **
 !app/
 !app/server.js
+!app/protocol.js
 !app/game.js
 !app/geography.js
 !app/outline.json

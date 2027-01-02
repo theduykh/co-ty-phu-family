@@ -6,7 +6,7 @@ import React, {
   useMemo,
   memo,
 } from "react";
-import { tiles, colors, houseTier } from "./game.js";
+import { names, tiles, colors, houseTier } from "./game.js";
 import { paint } from "./delta.js";
 import {
   WIDTH,
@@ -30,7 +30,7 @@ const sparks = channels.flatMap(({ points }) =>
   [0.22, 0.54, 0.81].map((f) => points[Math.floor(f * points.length)]),
 );
 import { loadModels, loadCharacters, looksSignature } from "./terrain.js";
-import { ChibiSvg } from "./avatars.jsx";
+import { ChibiSvg, memberPhoto } from "./avatars.jsx";
 
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const home = 1.63;
@@ -145,7 +145,9 @@ const Boats = memo(function Boats({ boats, fallbackSvg, lite }) {
 const WaterAndSkyLife = memo(function WaterAndSkyLife({ night, lite }) {
   const reduced =
     lite || matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const visibleSparks = lite ? sparks.filter((_, idx) => idx % 3 === 0) : sparks;
+  const visibleSparks = lite
+    ? sparks.filter((_, idx) => idx % 3 === 0)
+    : sparks;
   return (
     <g className="ambientWorld" aria-hidden="true">
       {visibleSparks.map(([sx, sy], idx) => (
@@ -236,8 +238,38 @@ const WaterAndSkyLife = memo(function WaterAndSkyLife({ night, lite }) {
   );
 });
 
+function Portrait({ id, src, r, className }) {
+  return (
+    <g className={className} transform={"scale(" + r / 10 + ")"}>
+      <circle cy="1.2" r="10.7" fill="#12383255" />
+      <circle r="10" fill="white" stroke={colors[id]} strokeWidth="1.6" />
+      {src ? (
+        <image
+          href={src}
+          x="-9"
+          y="-9"
+          width="18"
+          height="18"
+          clipPath="url(#portrait-disc)"
+          preserveAspectRatio="xMidYMid slice"
+        />
+      ) : (
+        <text
+          y="3.4"
+          fontSize="10"
+          fontWeight="bold"
+          textAnchor="middle"
+          fill={colors[id]}
+        >
+          {names[id][0]}
+        </text>
+      )}
+    </g>
+  );
+}
+
 const Markers = memo(
-  function Markers({ lots, wide, night }) {
+  function Markers({ lots, wide, night, photos }) {
     return tiles.map((t) => {
       const d = lots[t.i],
         color = d
@@ -251,13 +283,31 @@ const Markers = memo(
         <g
           key={t.i}
           transform={"translate(" + t.x + " " + t.y + ")"}
-          data-tile={t.i}
         >
+          {d && plots[t.i] && (
+            <g
+              transform={
+                "translate(" +
+                (plots[t.i][0] - t.x + (plots[t.i][0] < t.x ? -10 : 10)) +
+                " " +
+                (plots[t.i][1] - t.y + 5) +
+                ")"
+              }
+            >
+              <title>{names[d.id]}</title>
+              <Portrait
+                className="lotOwner"
+                id={d.id}
+                src={photos[d.id]}
+                r={wide ? 9 : 7.5}
+              />
+            </g>
+          )}
           {night && d && d.level > 0 && (
             <circle r="10.5" cy="-3" fill="#ffd96636" />
           )}
           <circle r="6.8" cy="1.5" fill="#805431" />
-          <circle r="6.6" fill={color} stroke="#fffef6" strokeWidth=".85" />
+          <circle data-tile={t.i} r="6.6" fill={color} stroke="#fffef6" strokeWidth=".85" />
           {!wide && (
             <text
               y="2"
@@ -284,6 +334,7 @@ const Markers = memo(
   (prev, next) =>
     prev.markersKey === next.markersKey &&
     prev.wide === next.wide &&
+    prev.photos === next.photos &&
     prev.night === next.night,
 );
 
@@ -336,6 +387,7 @@ function Board({
   walking,
   selected,
   profiles,
+  portraitIds,
   online = [],
   topIconByPlayer = {},
   activeMood: activeMoodProp,
@@ -404,6 +456,14 @@ function Board({
   };
   const looks = s.players.map((pl, idx) => pl.look ?? profiles?.[idx]?.look);
   const lookSig = looksSignature(looks);
+  const photos = useMemo(
+    () =>
+      names.map(
+        (_, i) =>
+          memberPhoto(i, profiles?.[i], portraitIds) || chars?.bust?.[i],
+      ),
+    [profiles, portraitIds, chars],
+  );
   const onlineSet = useMemo(() => new Set(online), [online]);
 
   useLayoutEffect(() => {
@@ -825,13 +885,21 @@ function Board({
       byTile.set(tIdx, list);
     }
     return [...byTile]
-      .map(([tIdx, peers]) => {
+      .flatMap(([tIdx, peers]) => {
         const a =
           peers.find((p) => p.id === id) ??
           peers.find((p) => peerWalking[p.id] || bubbles[p.id]) ??
           peers[0];
         const tile = tiles[tIdx];
-        return { a, tIdx, peers, x: tile.x, y: tile.y - (wide ? 0 : 6) };
+        const visible = !wide && peers.length <= 3 ? peers : [a];
+        return visible.map((member, i) => ({
+          a: member,
+          tIdx,
+          peers,
+          grouped: visible.length < peers.length,
+          x: tile.x + (i - (visible.length - 1) / 2) * 24,
+          y: tile.y - (wide ? 0 : 6),
+        }));
       })
       .sort((u, v) => u.y - v.y);
   }, [s.players, id, step, peerPos, peerWalking, bubbles, wide]);
@@ -849,7 +917,7 @@ function Board({
         .find(({ x: ax, y: ay }) =>
           wide
             ? Math.hypot(x - ax, y - ay) <= 15
-            : Math.abs(x - ax) <= 10 && y <= ay + 2 && y >= ay - 34,
+            : Math.abs(x - ax) <= 10 && y <= ay + 2 && y >= ay - 59,
         );
       const dist = (t) => {
         const d = Math.hypot(x - t.x, y - t.y);
@@ -867,7 +935,7 @@ function Board({
       };
       const tile = tiles.reduce((a, t) => (dist(a) < dist(t) ? a : t));
       const nearTile = dist(tile) * curView.z <= Math.max(22, curView.z * 7);
-      if (nearTile) {
+      if (nearTile && !(hitActor && !wide && y < hitActor.y - 29)) {
         pick(tile.i === step ? null : tile.i);
         focus(tile, wide ? home : curView.z);
         if (hitActor && hitActor.tIdx === tile.i)
@@ -941,21 +1009,15 @@ function Board({
                 <path clipRule="evenodd" d={boatClip} />
               </clipPath>
             )}
-            {s.players.map((a) => (
-              <clipPath key={a.id} id={"av-clip-" + a.id}>
-                <circle r={wide ? 11.5 : 3.6} />
-              </clipPath>
-            ))}
+            <clipPath id="portrait-disc">
+              <circle r="9" />
+            </clipPath>
           </defs>
 
           {/* Animated river boats & water/sky ambiance */}
           {liteFx ? (
             <g>
-              <Boats
-                boats={assets?.boats}
-                fallbackSvg={!assets?.sprite}
-                lite
-              />
+              <Boats boats={assets?.boats} fallbackSvg={!assets?.sprite} lite />
             </g>
           ) : (
             <g clipPath="url(#boat-track)">
@@ -1004,6 +1066,7 @@ function Board({
 
           <Markers
             lots={s.lots}
+            photos={photos}
             markersKey={markersKey}
             wide={wide}
             night={isNight}
@@ -1087,15 +1150,15 @@ function Board({
           )}
 
           {/* All 13 Family Members rendered in depth-sorted 3D Chibi models */}
-          {actorPositions.map(({ a, x, y, peers, tIdx }) => {
+          {actorPositions.map(({ a, x, y, peers, grouped, tIdx }) => {
             const isMe = a.id === id;
             const isWalking = (isMe && walking) || !!peerWalking[a.id];
             const isLive = onlineSet.has(a.id) || isMe;
-            const photo = profiles?.[a.id]?.photo;
+            const photo = photos[a.id];
             const pawnImg = isWalking
               ? chars?.hop?.[a.id] || chars?.idle?.[a.id]
               : chars?.idle?.[a.id];
-            const bustImg = chars?.bust?.[a.id];
+
             const badgeIcon = topIconByPlayer?.[a.id] || "";
             const shortName =
               a.name.length > 9 ? a.name.slice(0, 8) + "…" : a.name;
@@ -1114,32 +1177,12 @@ function Board({
                       opacity="0.9"
                     />
                   )}
-                  <circle
+                  <Portrait
+                    id={a.id}
+                    src={photo}
                     r={r}
-                    fill="#fffdf5"
-                    stroke={colors[a.id]}
-                    strokeWidth={isMe ? 3.4 : 2.6}
+                    className="playerPortrait"
                   />
-                  {photo || bustImg ? (
-                    <image
-                      href={photo || bustImg}
-                      x="-11.5"
-                      y="-11.5"
-                      width="23"
-                      height="23"
-                      clipPath={"url(#av-clip-" + a.id + ")"}
-                      preserveAspectRatio="xMidYMid slice"
-                    />
-                  ) : (
-                    <g transform="translate(0 8) scale(0.72)">
-                      <ChibiSvg
-                        id={a.id}
-                        look={a.look ?? profiles?.[a.id]?.look}
-                        color={colors[a.id]}
-                        mode="pawn"
-                      />
-                    </g>
-                  )}
                   <circle
                     cx={r * 0.72}
                     cy={-r * 0.72}
@@ -1154,13 +1197,10 @@ function Board({
 
             const modelSize = isMe ? 40 : 34;
             const halfM = modelSize / 2;
-            const tagY = isMe ? -34.5 : -30.5;
-            const hasMiniPhoto = Boolean(photo);
+            const tagY = isMe ? -63 : -54;
+
             const labelText = (badgeIcon ? badgeIcon + " " : "") + shortName;
-            const tagW = Math.max(
-              22,
-              labelText.length * 3.05 + (hasMiniPhoto ? 10 : 6.5),
-            );
+            const tagW = Math.max(22, labelText.length * 3.05 + 7);
             return (
               <g
                 key={a.id}
@@ -1177,6 +1217,14 @@ function Board({
                   rx={isMe ? "7.2" : "5.8"}
                   ry={isMe ? "2.7" : "2.1"}
                   fill="#12383259"
+                />
+                <ellipse
+                  cy="-2.2"
+                  rx="8"
+                  ry="3.2"
+                  fill="none"
+                  stroke={colors[a.id]}
+                  strokeWidth="1.3"
                 />
                 {isMe && (
                   <ellipse
@@ -1222,6 +1270,26 @@ function Board({
                   )}
                 </g>
 
+                <g transform={isMe ? "translate(0 -44)" : "translate(0 -38)"}>
+                  <path
+                    d={isMe ? "M-4 10H4L0 16Z" : "M-4 8H4L0 14Z"}
+                    fill={colors[a.id]}
+                  />
+                  {isMe && (
+                    <circle
+                      r="13.6"
+                      fill="#fff2ac"
+                      stroke="#ffc63d"
+                      strokeWidth="1.5"
+                    />
+                  )}
+                  <Portrait
+                    id={a.id}
+                    src={photo}
+                    r={isMe ? 11.5 : 9.5}
+                    className="playerPortrait"
+                  />
+                </g>
                 {/* Nameplate */}
                 <g transform={`translate(0 ${tagY})`} className="actorTag">
                   <rect
@@ -1234,30 +1302,16 @@ function Board({
                     stroke={colors[a.id]}
                     strokeWidth={isMe ? "0.95" : "0.85"}
                   />
-                  {hasMiniPhoto ? (
-                    <g transform={`translate(${-tagW / 2 + 4.8} -0.5)`}>
-                      <image
-                        href={photo}
-                        x="-3.6"
-                        y="-3.6"
-                        width="7.2"
-                        height="7.2"
-                        clipPath={"url(#av-clip-" + a.id + ")"}
-                        preserveAspectRatio="xMidYMid slice"
-                      />
-                    </g>
-                  ) : (
-                    <circle
-                      cx={-tagW / 2 + 3.8}
-                      cy="-0.5"
-                      r="1.8"
-                      fill={isLive ? "#18c96e" : a.auto ? "#0ea5a0" : "#9aa8a4"}
-                      stroke={isMe ? "#fff" : "none"}
-                      strokeWidth="0.45"
-                    />
-                  )}
+                  <circle
+                    cx={-tagW / 2 + 3.8}
+                    cy="-0.5"
+                    r="1.8"
+                    fill={isLive ? "#18c96e" : a.auto ? "#0ea5a0" : "#9aa8a4"}
+                    stroke={isMe ? "#fff" : "none"}
+                    strokeWidth="0.45"
+                  />
                   <text
-                    x={hasMiniPhoto ? 3.2 : 1.7}
+                    x="1.7"
                     y="1.2"
                     textAnchor="middle"
                     fontSize="4.1"
@@ -1268,7 +1322,7 @@ function Board({
                   </text>
                 </g>
 
-                {peers.length > 1 && (
+                {grouped && (
                   <g
                     transform="translate(13 -12)"
                     pointerEvents="all"
@@ -1426,6 +1480,10 @@ function Board({
                   onInspectMember?.(p.id);
                 }}
               >
+                {photos[p.id] && (
+                  <img src={photos[p.id]} alt="" width="26" height="26"
+                    style={{borderColor: colors[p.id]}} />
+                )}
                 {p.name}
               </button>
             ))}

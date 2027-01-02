@@ -4,7 +4,9 @@ cd "$(dirname "$0")"
 umask 077
 mkdir -p data backups
 chown 1000:1000 data
-chmod 755 app app/dist app/dist/assets
+mkdir -p app/dist/portraits app/dist/previews
+chmod 755 app app/dist app/dist/assets app/dist/portraits app/dist/previews
+find app/dist/portraits app/dist/previews -type f -name "*.jpg" -exec chmod 644 {} +
 chmod 644 app/*.js app/package.json app/outline.json app/dist/index.html app/dist/assets/*
 if ! grep -q '/nam-luyen-family-game/assets/' app/dist/index.html; then
   echo "ERROR: app/dist/index.html does not use base /nam-luyen-family-game/. Rebuild with: npm run build:vps" >&2
