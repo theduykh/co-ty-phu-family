@@ -52,8 +52,8 @@ test("Migration, pause, sandbox, checkpoints and PIN revocation", (t) => {
   change("reset");
   assert.equal(s.players[0].cash, 890000);
   for (const p of s.players) p.auto = false;
-  assert.equal(priceOf(2, s), 208000);
-  assert.equal(rent(2, 0, s), 10400);
+  assert.equal(priceOf(2, s), 416000);
+  assert.equal(rent(2, 0, s), 20800);
   t.mock.timers.tick(H);
   advance(s, Date.now(), die);
   assert.equal(s.players[0].cash, 890888);
