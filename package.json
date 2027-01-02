@@ -6,6 +6,7 @@
   "scripts": {
     "test": "node --test test.js control.test.js geography.test.js",
     "build": "vite build",
+    "build:vps": "vite build --base /nam-luyen-family-game/ --outDir deploy/app/dist",
     "start": "node server.js"
   },
   "keywords": [],

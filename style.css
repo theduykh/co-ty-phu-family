@@ -2047,6 +2047,66 @@ nav button {
   border-radius: 10px;
   white-space: nowrap;
 }
+.lotActGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.sell {
+  background: #c2410c;
+  color: #fff;
+  box-shadow: 0 2px #8a2c08;
+}
+.sell:disabled {
+  opacity: 0.55;
+  box-shadow: none;
+}
+.panel .notice.needCash {
+  color: #b42318;
+  font-weight: 700;
+}
+.sellTabs {
+  margin-bottom: 10px;
+}
+.bankSellBox {
+  background: #f5faf7;
+  border: 1px solid #d0e2d7;
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.bankSellRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13.5px;
+  color: #365951;
+}
+.bankSellRow.total {
+  border-top: 1px dashed #c2d8cb;
+  padding-top: 6px;
+  margin-top: 2px;
+  font-size: 15px;
+  color: #086952;
+}
+.bankSellRow.total b {
+  font-size: 16px;
+  font-weight: 850;
+}
+.bankSellHint {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  color: #556f67;
+  line-height: 1.35;
+}
+.bankSellBtn {
+  background: #c2410c;
+  box-shadow: 0 3px #8a2c08;
+}
 .panel .specialMeta {
   margin: 2px 0 0;
   font-size: 12px;

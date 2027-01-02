@@ -165,7 +165,7 @@ export const tiles = legs.flatMap((place, k) =>
       name: type === "Đất" ? site + " " + (k + 1) : type,
       type,
       region: regions[k >> 2],
-      price: type === "Đất" ? 80000 + (k % 4) * 24000 + j * 12000 : 0,
+      price: type === "Đất" ? 160000 + (k % 4) * 48000 + j * 24000 : 0,
       x,
       y,
     };
@@ -184,57 +184,57 @@ export const defaults = {
 export const strategies = {
   safe: {
     label: "An toàn",
-    desc: "Giữ tối thiểu 400.000 xu, chỉ mua lô rẻ và nâng đến cấp 10.",
+    desc: "Giữ tối thiểu 400.000 xu, mua lô vừa sức (≤ 280.000) và xây đến cấp 10.",
     roll: true,
     buy: true,
     build: true,
     reserve: 400000,
     minPrice: 0,
-    maxPrice: 70000,
+    maxPrice: 280000,
     maxLevel: 10,
   },
   balanced: {
     label: "Cân bằng",
-    desc: "Giữ tối thiểu 200.000 xu, mua và xây tại ô dừng chân.",
+    desc: "Giữ tối thiểu 200.000 xu, tự động mua đất trống và xây nâng cấp nhà.",
     roll: true,
     buy: true,
     build: true,
     reserve: 200000,
     minPrice: 0,
-    maxPrice: 500000,
+    maxPrice: 2000000,
     maxLevel: 100,
   },
   collector: {
     label: "Thu gom đất",
-    desc: "Giữ 120.000 xu, ưu tiên mua đất trống, nâng tối đa cấp 3.",
+    desc: "Giữ 120.000 xu, ưu tiên mua đất trống, tự xây nhà tối đa cấp 3.",
     roll: true,
     buy: true,
     build: true,
     reserve: 120000,
     minPrice: 0,
-    maxPrice: 500000,
+    maxPrice: 2000000,
     maxLevel: 3,
   },
   developer: {
     label: "Nhà phát triển",
-    desc: "Giữ 150.000 xu, ưu tiên nâng cấp lô đang có kể cả từ xa.",
+    desc: "Giữ 150.000 xu, gom tối đa 4 lô rồi dồn lực nâng cấp nhà từ xa.",
     roll: true,
     buy: false,
     build: true,
     reserve: 150000,
     minPrice: 0,
-    maxPrice: 500000,
+    maxPrice: 2000000,
     maxLevel: 100,
   },
   tycoon: {
     label: "Đại gia",
-    desc: "Giữ 150.000 xu, chỉ tập trung lô cao cấp từ 76.000 xu.",
+    desc: "Giữ 150.000 xu, tập trung mua và xây lô cao cấp từ 304.000 xu.",
     roll: true,
     buy: true,
     build: true,
     reserve: 150000,
-    minPrice: 76000,
-    maxPrice: 500000,
+    minPrice: 304000,
+    maxPrice: 2000000,
     maxLevel: 100,
   },
   saver: {
@@ -245,7 +245,7 @@ export const strategies = {
     build: false,
     reserve: 600000,
     minPrice: 0,
-    maxPrice: 500000,
+    maxPrice: 2000000,
     maxLevel: 100,
   },
   custom: {
@@ -256,7 +256,7 @@ export const strategies = {
     build: true,
     reserve: 200000,
     minPrice: 0,
-    maxPrice: 150000,
+    maxPrice: 500000,
     maxLevel: 30,
   },
 };
@@ -267,7 +267,7 @@ export const defaultAutoCfg = () => ({
   build: true,
   reserve: 200000,
   minPrice: 0,
-  maxPrice: 500000,
+  maxPrice: 2000000,
   maxLevel: 100,
 });
 export function normalizeAutoCfg(input, fallback = defaultAutoCfg()) {
@@ -298,7 +298,7 @@ export function normalizeAutoCfg(input, fallback = defaultAutoCfg()) {
     build: bool(input.build, fallback.build),
     reserve: int(input.reserve, 0, 50000000, 200000),
     minPrice: int(input.minPrice, 0, 10000000, 0),
-    maxPrice: int(input.maxPrice, 0, 10000000, 150000),
+    maxPrice: int(input.maxPrice, 0, 10000000, 500000),
     maxLevel: int(input.maxLevel, 0, 100, 30),
   };
 }
@@ -739,6 +739,7 @@ export const rent = (i, l, s) =>
   );
 export const value = (i, l, s) =>
   priceOf(i, s) + Math.round(priceOf(i, s) * (0.2 * l + 0.003 * l * (l - 1)));
+export const bankSellPrice = (i, l, s) => Math.round(value(i, l, s) * 0.7);
 export const assetValue = (s, id) =>
   s.lots.reduce((n, d, i) => (d?.id === id ? n + value(i, d.level, s) : n), 0);
 export const total = (s, id) => s.players[id].cash + assetValue(s, id);
@@ -921,6 +922,7 @@ function hasValidFlashSchema(f, now) {
 }
 function ensurePlayer(s, p, now) {
   if (!p.autoCfg) p.autoCfg = defaultAutoCfg();
+  else if (p.autoCfg.strategy !== "custom") p.autoCfg = normalizeAutoCfg(p.autoCfg);
   if (!hasValidDailySchema(p.daily, now)) {
     p.daily = makeDaily(now);
   }
@@ -934,6 +936,7 @@ function ensurePlayer(s, p, now) {
   if (!p.buffs) p.buffs = defaultBuffs();
   if (!p.stats) p.stats = defaultStats();
   if (!p.look) p.look = normalizeLook(null, p.id);
+  if (!Array.isArray(p.log)) p.log = [];
 }
 function addAway(s, p, now, patch) {
   ensurePlayer(s, p, now);
@@ -1017,6 +1020,7 @@ export function create(start, rules = defaults, rand = null) {
   };
 }
 function note(p, msg) {
+  if (!Array.isArray(p.log)) p.log = [];
   p.log.unshift(msg);
   p.log.length = Math.min(p.log.length, 15);
 }
@@ -1092,7 +1096,16 @@ function invest(s, p, i, now = Date.now(), isAuto = false) {
   );
 }
 function autoInvest(s, p, now) {
-  const cfg = p.autoCfg ?? defaultAutoCfg();
+  const cfg = normalizeAutoCfg(p.autoCfg);
+  const landScale = (s?.rules ?? defaults).land / 100;
+  const isCustom = cfg.strategy === "custom";
+  const minPrice = isCustom
+    ? (cfg.minPrice ?? 0)
+    : Math.round((cfg.minPrice ?? 0) * landScale);
+  const maxPrice = isCustom
+    ? (cfg.maxPrice ?? 500000)
+    : Math.round((cfg.maxPrice ?? 2000000) * landScale);
+  const maxLevel = Math.min(100, cfg.maxLevel ?? 100);
   const i = p.pos;
   const d = s.lots[i];
   const t = tiles[i];
@@ -1101,46 +1114,74 @@ function autoInvest(s, p, now) {
     (n, lot) => (lot?.id === p.id ? n + 1 : n),
     0,
   );
+  const wantBuy = cfg.buy || (cfg.strategy === "developer" && ownedCount < 4);
   const canBuy =
-    (cfg.buy || (cfg.strategy === "developer" && ownedCount < 3)) &&
+    wantBuy &&
     t.price &&
     !d &&
     !p.boughtLap &&
-    price >= (cfg.minPrice ?? 0) &&
-    price <= (cfg.maxPrice ?? 500000) &&
+    price >= minPrice &&
+    price <= maxPrice &&
     p.cash >= cfg.reserve + price;
   if (canBuy) {
     invest(s, p, i, now, true);
     return;
   }
+  if (!cfg.build || (p.buildsLap || 0) >= MAX_BUILDS_PER_LAP) return;
   const canBuildHere =
-    cfg.build &&
     t.price &&
     d &&
     d.id === p.id &&
-    (p.buildsLap || 0) < MAX_BUILDS_PER_LAP &&
-    d.level < Math.min(100, cfg.maxLevel) &&
-    price >= (cfg.minPrice ?? 0) &&
-    price <= (cfg.maxPrice ?? 500000) &&
+    d.level < maxLevel &&
+    price >= minPrice &&
+    price <= maxPrice &&
     p.cash >= cfg.reserve + cost(i, d.level, s);
   if (canBuildHere) {
     invest(s, p, i, now, true);
     return;
   }
-  if (cfg.build && cfg.strategy === "developer" && (p.buildsLap || 0) < MAX_BUILDS_PER_LAP) {
-    let bestIdx = -1;
-    let bestCost = Infinity;
+  let buyHeadroom = 0;
+  if (wantBuy) {
+    let cheapestVacant = Infinity;
     for (let k = 0; k < s.lots.length; k++) {
-      const lot = s.lots[k];
-      if (lot?.id !== p.id || lot.level >= Math.min(100, cfg.maxLevel)) continue;
-      const c = cost(k, lot.level, s);
-      if (p.cash >= cfg.reserve + c && c < bestCost) {
-        bestCost = c;
-        bestIdx = k;
+      if (s.lots[k] || !tiles[k].price) continue;
+      const lotPrice = priceOf(k, s);
+      if (lotPrice >= minPrice && lotPrice <= maxPrice && lotPrice < cheapestVacant) {
+        cheapestVacant = lotPrice;
       }
     }
-    if (bestIdx >= 0) invest(s, p, bestIdx, now, true);
+    if (Number.isFinite(cheapestVacant)) {
+      if (!p.boughtLap || cfg.strategy === "collector") {
+        buyHeadroom = cheapestVacant;
+      } else {
+        buyHeadroom = Math.round(cheapestVacant * 0.75);
+      }
+    }
   }
+  let bestIdx = -1;
+  let bestScore = Infinity;
+  for (let k = 0; k < s.lots.length; k++) {
+    const lot = s.lots[k];
+    if (lot?.id !== p.id || lot.level >= maxLevel) continue;
+    const lotPrice = priceOf(k, s);
+    if (
+      cfg.strategy !== "developer" &&
+      (lotPrice < minPrice || lotPrice > maxPrice)
+    )
+      continue;
+    const c = cost(k, lot.level, s);
+    const headroom =
+      lot.level === 0 && p.boughtLap && cfg.strategy !== "collector"
+        ? 0
+        : buyHeadroom;
+    if (p.cash < cfg.reserve + headroom + c) continue;
+    const score = (lot.level === 0 ? 0 : 100000000) + c;
+    if (score < bestScore) {
+      bestScore = score;
+      bestIdx = k;
+    }
+  }
+  if (bestIdx >= 0) invest(s, p, bestIdx, now, true);
 }
 function move(s, p, now, die, auto) {
   ensurePlayer(s, p, now);
@@ -1361,7 +1402,8 @@ export function advance(s, now, die) {
       if (capped < due) return;
       const p = s.players[(s.slot + s.tick) % names.length];
       ensurePlayer(s, p, due);
-      if (p.auto && (p.autoCfg?.roll ?? true)) move(s, p, due, die, true);
+      if (p.auto && (p.autoCfg?.roll ?? true) && p.cash > 0)
+        move(s, p, due, die, true);
       s.slot++;
     }
   }
@@ -1474,6 +1516,13 @@ export function act(s, id, a, now, die) {
     );
     p.lastSeen = now;
   } else if (a.kind === "roll") {
+    if (p.cash <= 0) {
+      throw Error(
+        "Tiền mặt đang ở mức " +
+          p.cash.toLocaleString("vi-VN") +
+          " xu. Hãy bán đất hoặc chờ tiền mặt lớn hơn 0 để gieo xúc xắc tiếp!",
+      );
+    }
     p.auto = false;
     p.lastSeen = now;
     move(s, p, now, die, false);
@@ -1541,6 +1590,45 @@ export function act(s, id, a, now, die) {
       false,
       "gift",
       { toId: target.id, toPos: target.pos, amount, note: msg },
+    );
+    p.lastSeen = now;
+  } else if (a.kind === "sell_bank") {
+    const i = a.i;
+    const lot = Number.isInteger(i) ? s.lots[i] : null;
+    if (!lot || lot.id !== id) throw Error("Bạn không sở hữu lô đất này");
+    const bankVal = bankSellPrice(i, lot.level, s);
+    s.market = s.market.filter((m) => m.lotIdx !== i);
+    p.cash += bankVal;
+    s.lots[i] = null;
+    const placeName = tiles[i].place;
+    note(
+      p,
+      "Bán đất · Ngân hàng thu mua " +
+        placeName +
+        " (Cấp " +
+        lot.level +
+        ") +" +
+        bankVal,
+    );
+    pushFeed(
+      s,
+      p,
+      "bán " +
+        placeName +
+        " (Cấp " +
+        lot.level +
+        ") cho ngân hàng giá " +
+        bankVal.toLocaleString("vi-VN") +
+        " xu",
+      now,
+      false,
+      "market",
+      {
+        sub: "bank",
+        lotIdx: i,
+        level: lot.level,
+        price: bankVal,
+      },
     );
     p.lastSeen = now;
   } else if (a.kind === "market_list") {

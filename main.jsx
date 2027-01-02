@@ -17,6 +17,7 @@ import {
   rent,
   cost,
   value,
+  bankSellPrice,
   strategies,
   defaultAutoCfg,
   summarizeReport,
@@ -830,53 +831,109 @@ function GiftModal({ target, face, maxCash, onClose, onSend }) {
     </div>
   );
 }
-function ListLotModal({ lotIdx, lot, s, onClose, onConfirm }) {
+function ListLotModal({ lotIdx, lot, listing, s, onClose, onConfirm, onSellBank }) {
   const sysVal = value(lotIdx, lot.level, s);
+  const bankVal = bankSellPrice(lotIdx, lot.level, s);
   const minAsk = Math.round(sysVal * 0.5);
   const maxAsk = Math.round(sysVal * 3);
+  const [mode, setMode] = useState(listing ? "bank" : "market");
   const [price, setPrice] = useState(sysVal);
   const [noteText, setNoteText] = useState("");
   return (
     <div className="reportBackdrop" role="dialog" aria-modal="true">
       <div className="reportCard">
-        <h2>Rao bán {tiles[lotIdx].place}</h2>
+        <h2>Bán {tiles[lotIdx].place}</h2>
         <p className="reportLead">
-          Cấp {lot.level} · Giá hệ thống <b>{money(sysVal)} xu</b>
+          Cấp {lot.level} · Giá trị lô đất <b>{money(sysVal)} xu</b>
         </p>
-        <label className="cfgNum">
-          Giá bán ({money(minAsk)}–{money(maxAsk)})
-          <input
-            type="number"
-            min={minAsk}
-            max={maxAsk}
-            step="1000"
-            value={price}
-            onChange={(e) =>
-              setPrice(Math.max(0, parseInt(e.target.value || "0", 10)))
-            }
-          />
-        </label>
-        <input
-          className="modalText"
-          type="text"
-          maxLength={60}
-          placeholder="Ghi chú cho người mua (tùy chọn)"
-          value={noteText}
-          onChange={(e) => setNoteText(e.target.value)}
-        />
-        <div className="modalActions">
-          <button type="button" className="reportOpenBtn" onClick={onClose}>
-            Hủy
+        <div className="subTabs sellTabs">
+          <button
+            type="button"
+            className={mode === "market" ? "active" : ""}
+            disabled={!!listing}
+            onClick={() => setMode("market")}
+          >
+            Rao bán chợ
           </button>
           <button
             type="button"
-            className="primary"
-            disabled={price < minAsk || price > maxAsk}
-            onClick={() => onConfirm(price, noteText)}
+            className={mode === "bank" ? "active" : ""}
+            onClick={() => setMode("bank")}
           >
-            Đăng bán
+            Bán ngân hàng (70%)
           </button>
         </div>
+        {mode === "market" ? (
+          <>
+            <label className="cfgNum">
+              Giá bán ({money(minAsk)}–{money(maxAsk)})
+              <input
+                type="number"
+                min={minAsk}
+                max={maxAsk}
+                step="1000"
+                value={price}
+                onChange={(e) =>
+                  setPrice(Math.max(0, parseInt(e.target.value || "0", 10)))
+                }
+              />
+            </label>
+            <input
+              className="modalText"
+              type="text"
+              maxLength={60}
+              placeholder="Ghi chú cho người mua (tùy chọn)"
+              value={noteText}
+              onChange={(e) => setNoteText(e.target.value)}
+            />
+            <div className="modalActions">
+              <button type="button" className="reportOpenBtn" onClick={onClose}>
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={price < minAsk || price > maxAsk}
+                onClick={() => onConfirm(price, noteText)}
+              >
+                Đăng bán
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="bankSellBox">
+              <div className="bankSellRow">
+                <span>Tổng giá trị lô đất</span>
+                <b>{money(sysVal)} xu</b>
+              </div>
+              <div className="bankSellRow">
+                <span>Tỷ lệ thu mua</span>
+                <b>70%</b>
+              </div>
+              <div className="bankSellRow total">
+                <span>Thực nhận ngay</span>
+                <b>+{money(bankVal)} xu</b>
+              </div>
+            </div>
+            <p className="bankSellHint">
+              Giao dịch thực hiện ngay lập tức, lô đất sẽ trả về cho ngân hàng.
+              {listing ? " Tin rao bán trên chợ sẽ được tự động hủy." : ""}
+            </p>
+            <div className="modalActions">
+              <button type="button" className="reportOpenBtn" onClick={onClose}>
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="primary bankSellBtn"
+                onClick={onSellBank}
+              >
+                Bán ngay · +{money(bankVal)}
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
@@ -1194,6 +1251,17 @@ function Play({
   };
 
   useEffect(() => {
+    if (p.rolls > prevRollsRef.current) {
+      prevRollsRef.current = p.rolls;
+      pendingRollRef.current = true;
+      setPendingRoll(true);
+      setDiceToast(true);
+      const t = setTimeout(() => setDiceToast(false), DICE_MS + 1500);
+      return () => clearTimeout(t);
+    }
+  }, [p.rolls]);
+
+  useEffect(() => {
     if (pendingRollRef.current) return;
     setShownNet(total(s, id));
   }, [s, id]);
@@ -1215,16 +1283,6 @@ function Play({
     }
   }, [p.cash]);
 
-  useEffect(() => {
-    if (p.rolls > prevRollsRef.current) {
-      prevRollsRef.current = p.rolls;
-      pendingRollRef.current = true;
-      setPendingRoll(true);
-      setDiceToast(true);
-      const t = setTimeout(() => setDiceToast(false), DICE_MS + 1500);
-      return () => clearTimeout(t);
-    }
-  }, [p.rolls]);
 
   useEffect(() => {
     const at = p.lastCard?.at ?? 0;
@@ -1275,6 +1333,19 @@ function Play({
       } else {
         triggerCelebrate("🎁 Đã gửi quà yêu thương!");
       }
+      return;
+    }
+    if (item.kind === "market" && m.sub === "bank" && item.id === id) {
+      playCelebrate();
+      const price = m.price || 0;
+      showReward({
+        tier: price >= 100000 ? 3 : 2,
+        tone: "pos",
+        badge: "🏦 BÁN CHO NGÂN HÀNG",
+        amountText: "+" + money(price) + " xu",
+        title: tiles[m.lotIdx]?.place || "Lô đất gia đình",
+        detail: "Giao dịch thành công ngay lập tức (70% giá trị)",
+      });
       return;
     }
     if (item.kind === "market" && m.sub === "buy" && (item.id === id || m.peerId === id)) {
@@ -1401,6 +1472,7 @@ function Play({
     t = tiles[i],
     d = s.lots[i],
     left = Math.max(0, Math.ceil((s.end - (s.paused || now + offset)) / 1000)),
+    needCash = p.cash <= 0,
     disabled = !!s.paused || !left || !live || busy || walking || step !== p.pos;
   async function run(a) {
     warn("");
@@ -1837,33 +1909,49 @@ function Play({
                   >
                     Mua lại · {money(listing.askPrice)}
                   </button>
-                ) : (!d && i === p.pos) || (d?.id === id && d.level < 100) ? (
+                ) : !d && i === p.pos ? (
                   <button
                     className="buy lotActBtn"
                     title={
-                      !d && p.boughtLap
-                        ? "Mỗi vòng chỉ mua 1 lô đất"
-                        : d && (p.buildsLap || 0) >= 3
-                          ? "Đã nâng cấp 3 lần trong vòng này"
-                          : ""
+                      p.boughtLap ? "Mỗi vòng chỉ mua 1 lô đất" : ""
                     }
-                    disabled={
-                      disabled ||
-                      (!d && !!p.boughtLap) ||
-                      (!!d && (p.buildsLap || 0) >= 3)
-                    }
+                    disabled={disabled || !!p.boughtLap}
                     onClick={() =>
-                      run({ kind: "invest", i, level: d?.level ?? -1 })
+                      run({ kind: "invest", i, level: -1 })
                     }
                   >
-                    {d
-                      ? "Xây +1 (" + (p.buildsLap || 0) + "/3)"
-                      : p.boughtLap
-                        ? "Đã mua vòng này"
-                        : "Mua"}{" "}
-                    · {money(finalInvestPrice)}
+                    {p.boughtLap ? "Đã mua vòng này" : "Mua"} ·{" "}
+                    {money(finalInvestPrice)}
                     {buffs.discount ? " (−20%)" : ""}
                   </button>
+                ) : d?.id === id ? (
+                  <div className="lotActGroup">
+                    {d.level < 100 && (
+                      <button
+                        className="buy lotActBtn"
+                        title={
+                          (p.buildsLap || 0) >= 3
+                            ? "Đã nâng cấp 3 lần trong vòng này"
+                            : ""
+                        }
+                        disabled={disabled || (p.buildsLap || 0) >= 3}
+                        onClick={() =>
+                          run({ kind: "invest", i, level: d.level })
+                        }
+                      >
+                        Xây +1 ({p.buildsLap || 0}/3) ·{" "}
+                        {money(finalInvestPrice)}
+                        {buffs.discount ? " (−20%)" : ""}
+                      </button>
+                    )}
+                    <button
+                      className="sell lotActBtn"
+                      disabled={disabled}
+                      onClick={() => setSellIdx(i)}
+                    >
+                      Bán đất
+                    </button>
+                  </div>
                 ) : (
                   <b className="metaPrice">
                     {money(value(i, d?.level || 0, s))} xu
@@ -1898,24 +1986,31 @@ function Play({
                 </span>
               </p>
             )}
-            <p className="notice" aria-live="polite">
+            <p
+              className={"notice" + (needCash && !pendingRoll ? " needCash" : "")}
+              aria-live="polite"
+            >
               {pendingRoll
                 ? rollingNow
                   ? "🎲 Đang gieo xúc xắc…"
                   : "🚶 Đang di chuyển…"
-                : renderNoticeParts(
-                    shownLog || "Kéo bản đồ, chụm hai ngón để thu phóng.",
-                  )}
+                : needCash
+                  ? "⚠️ Tiền mặt ≤ 0 xu. Hãy bán đất hoặc chờ tiền mặt lớn hơn 0 để gieo xúc xắc tiếp."
+                  : renderNoticeParts(
+                      shownLog || "Kéo bản đồ, chụm hai ngón để thu phóng.",
+                    )}
             </p>
             <button
-              disabled={disabled}
+              disabled={disabled || needCash}
               className={"primary rollBtn" + (rollingNow ? " rolling" : "")}
               onClick={() => run({ kind: "roll" })}
             >
-              {p.dice.length || rollingNow ? (
+              {!needCash && (p.dice.length || rollingNow) ? (
                 <span className="diceInline">
                   <RollingDice dice={p.dice} rolling={rollingNow} />
                 </span>
+              ) : needCash ? (
+                "⚠️ "
               ) : (
                 "🎲 "
               )}
@@ -1923,7 +2018,9 @@ function Play({
                 ? "Mùa đang tạm dừng"
                 : !left
                   ? "Hết mùa"
-                  : "Gieo xúc xắc"}
+                  : needCash
+                    ? "Bán đất hoặc chờ > 0 xu"
+                    : "Gieo xúc xắc"}
             </button>
           </article>
         </>
@@ -1971,22 +2068,31 @@ function Play({
                           <b>Cấp {lot.level}</b>
                         </button>
                         {listed ? (
-                          <button
-                            className="miniBtn muted"
-                            disabled={disabled}
-                            onClick={() =>
-                              run({ kind: "market_cancel", lid: listed.lid })
-                            }
-                          >
-                            Hủy rao
-                          </button>
+                          <div className="lotActGroup">
+                            <button
+                              className="miniBtn sell"
+                              disabled={disabled}
+                              onClick={() => setSellIdx(i)}
+                            >
+                              Bán NH
+                            </button>
+                            <button
+                              className="miniBtn muted"
+                              disabled={disabled}
+                              onClick={() =>
+                                run({ kind: "market_cancel", lid: listed.lid })
+                              }
+                            >
+                              Hủy rao
+                            </button>
+                          </div>
                         ) : (
                           <button
-                            className="miniBtn"
+                            className="miniBtn sell"
                             disabled={disabled}
                             onClick={() => setSellIdx(i)}
                           >
-                            Rao bán
+                            Bán đất
                           </button>
                         )}
                       </div>
@@ -2607,6 +2713,17 @@ function Play({
                       <b>{p.auto ? "🤖 Đang tự động" : "🎮 Đang chơi trực tiếp"}</b>
                     </div>
                     <div className="autoStatusRow">
+                      <span>Chế độ ủy thác</span>
+                      <button
+                        type="button"
+                        className={p.auto ? "miniBtn muted" : "buy miniBtn"}
+                        disabled={disabled}
+                        onClick={() => run({ kind: "auto", on: !p.auto })}
+                      >
+                        {p.auto ? "Tạm tắt ủy thác" : "Bật ủy thác ngay"}
+                      </button>
+                    </div>
+                    <div className="autoStatusRow">
                       <span>Lượt ủy thác kế tiếp</span>
                       <AutoWaitText due={due} offset={offset} />
                     </div>
@@ -2639,7 +2756,9 @@ function Play({
                     onClick={() => {
                       const nextCfg =
                         key === "custom"
-                          ? { ...cfgDraft, strategy: "custom" }
+                          ? currentAutoCfg.strategy === "custom"
+                            ? { ...cfgDraft, strategy: "custom" }
+                            : { ...strategies.custom, strategy: "custom" }
                           : {
                               strategy: key,
                               roll: item.roll,
@@ -2746,8 +2865,9 @@ function Play({
                 </button>
               )}
               <p>
-                Mỗi giờ cả nhà nhận {money((s.rules ?? defaults).income)} xu. Âm
-                tiền vẫn được gieo. Mỗi điểm lương trên đường hồi sau 30 phút.
+                Mỗi giờ cả nhà nhận {money((s.rules ?? defaults).income)} xu. Khi
+                tiền mặt ≤ 0, hãy bán đất hoặc chờ tiền mặt lớn hơn 0 mới được
+                gieo tiếp. Mỗi điểm lương trên đường hồi sau 30 phút.
               </p>
               <h2>Nhật ký · {p.rolls} lượt</h2>
               {p.log.map((m, i) => (
@@ -2790,6 +2910,7 @@ function Play({
         <ListLotModal
           lotIdx={sellIdx}
           lot={s.lots[sellIdx]}
+          listing={market.find((m) => m.lotIdx === sellIdx)}
           s={s}
           onClose={() => setSellIdx(null)}
           onConfirm={async (price, noteText) => {
@@ -2798,6 +2919,13 @@ function Play({
               i: sellIdx,
               price,
               note: noteText,
+            });
+            setSellIdx(null);
+          }}
+          onSellBank={async () => {
+            await run({
+              kind: "sell_bank",
+              i: sellIdx,
             });
             setSellIdx(null);
           }}

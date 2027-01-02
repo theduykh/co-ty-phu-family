@@ -705,6 +705,9 @@ function Board({
               "+" + moneyShort(m.price || 0),
             );
           }
+        } else if (m.sub === "bank") {
+          pushBubble(item.id, "🏦 Bán cho ngân hàng!", "good", 3500);
+          pushBurst(lotIdx, "ripple", "ĐÃ BÁN");
         } else {
           pushBubble(item.id, "🏪 Đăng bán đất!", "normal", 3500);
           pushBurst(lotIdx, "ripple", "RAO BÁN");

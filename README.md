@@ -60,16 +60,18 @@ Cron chạy `backup.sh` lúc 03:15 giờ Việt Nam, giữ 7 ngày sao lưu gầ
 
 ```powershell
 npm.cmd test
-npm.cmd run build -- --base /nam-luyen-family-game/ --outDir deploy/app/dist
-Copy-Item server.js,control.js,game.js,geography.js,outline.json,package.json,smoke.js deploy/app/
+npm.cmd run build:vps
+Copy-Item server.js,control.js,game.js,geography.js,protocol.js,outline.json,package.json,smoke.js deploy/app/
 node admin-smoke.js
 Push-Location deploy/app
 $env:FAMILY_BASE='/nam-luyen-family-game'
 node smoke.js
 Remove-Item Env:FAMILY_BASE
 Pop-Location
-tar.exe -C deploy -czf release.tar.gz Dockerfile docker-compose.yml .dockerignore deploy.sh backup.sh game.nginx app/server.js app/control.js app/package.json app/game.js app/geography.js app/outline.json app/dist
+tar.exe -C deploy -czf release.tar.gz Dockerfile docker-compose.yml .dockerignore deploy.sh backup.sh game.nginx app/server.js app/control.js app/protocol.js app/package.json app/game.js app/geography.js app/outline.json app/dist
 ```
+
+> Lưu ý: Không copy thư mục `dist/` từ `npm run build` (dùng base `/`). Bắt buộc build bằng `npm run build:vps` để đúng base `/nam-luyen-family-game/`. Script `deploy/deploy.sh` cũng tự kiểm tra `app/dist/index.html` và sẽ dừng nếu sai base.
 
 Chuyển gói vào đúng thư mục game, chạy `./backup.sh`, giải nén, đảm bảo app và dist cho phép UID 1000 đọc rồi chạy `sh deploy.sh`. Nếu Compose v1 gặp lỗi khi tạo lại container, dừng và gỡ riêng container game trước khi chạy lại. Giữ nguyên data, backups và .env. Không chạy Compose từ thư mục cha.
 
